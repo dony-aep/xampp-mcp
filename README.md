@@ -1,35 +1,54 @@
 # xampp-mcp
 
-MCP server para administrar XAMPP y MySQL en Windows desde clientes MCP por `stdio` (VS Code, Copilot agents, etc.).
+**English** | [Español](README.es.md)
 
-Habla la revisión **`2026-07-28`** del protocolo MCP y también la era legacy (`initialize`), así que los clientes actuales siguen conectando sin cambios.
+MCP server for administering XAMPP and MySQL on Windows from MCP clients over `stdio`
+(VS Code, Copilot agents, Claude Code, etc.).
 
-## Requisitos
+It speaks MCP protocol revision **`2026-07-28`** as well as the legacy (`initialize`) era,
+so current clients keep connecting unchanged.
+
+## Requirements
 
 - Windows
 - Node.js 22+
-- XAMPP instalado (por defecto en `C:\xampp`)
+- XAMPP installed (`C:\xampp` by default)
 
-## Instalación
+## Installation
 
-Paquete npm:
+npm package:
 - https://www.npmjs.com/package/xampp-mcp
 
-Instalación global:
+Global install:
 
 ```powershell
 npm install -g xampp-mcp
 ```
 
-Instalación local en proyecto:
+Local install in a project:
 
 ```powershell
 npm i xampp-mcp
 ```
 
-## Configuración en VS Code
+## MCP client configuration
 
-Ejemplo recomendado en `.vscode/mcp.json`:
+There are two possible locations and they are **not equivalent** — even the root key
+differs:
+
+| File | Read by | Root key |
+| --- | --- | --- |
+| `.vscode/mcp.json` | VS Code | `servers` |
+| `.mcp.json` in the project root | Claude Code and Copilot's Agent Host | `mcpServers` |
+
+Neither is deprecated. But VS Code's documentation warns that "when Agent Host is enabled,
+the Agent Host doesn't read `.vscode/mcp.json` directly", and recommends the root file "for
+MCP configuration that is portable across the Agent Host and other Copilot tools". If you
+use both clients you need both files: the schemas differ, so they cannot be merged.
+
+### VS Code — `.vscode/mcp.json`
+
+Recommended example:
 
 ```jsonc
 {
@@ -40,14 +59,14 @@ Ejemplo recomendado en `.vscode/mcp.json`:
       "args": [],
       "env": {
         "XAMPP_DIR": "C:\\xampp",
-        "XAMPP_MCP_DATA_DIR": "${workspaceFolder}"
+        "XAMPP_MCP_DATA_DIR": "${workspaceFolder}/mcp-data"
       }
     }
   }
 }
 ```
 
-Si instalaste el paquete localmente (`npm i xampp-mcp`), puedes usar:
+If you installed the package locally (`npm i xampp-mcp`), you can use:
 
 ```jsonc
 {
@@ -58,74 +77,116 @@ Si instalaste el paquete localmente (`npm i xampp-mcp`), puedes usar:
       "args": ["${workspaceFolder}/node_modules/xampp-mcp/dist/server.js"],
       "env": {
         "XAMPP_DIR": "C:\\xampp",
-        "XAMPP_MCP_DATA_DIR": "${workspaceFolder}"
+        "XAMPP_MCP_DATA_DIR": "${workspaceFolder}/mcp-data"
       }
     }
   }
 }
 ```
 
-## Variables de entorno
+### Claude Code and Agent Host — `.mcp.json` in the root
 
-| Variable | Default | Para qué sirve |
+```jsonc
+{
+  "mcpServers": {
+    "xampp": {
+      "command": "npx",
+      "args": ["-y", "xampp-mcp"],
+      "env": {
+        "XAMPP_DIR": "C:\\xampp",
+        "XAMPP_MCP_DATA_DIR": "${XAMPP_MCP_DATA_DIR:-./mcp-data}"
+      }
+    }
+  }
+}
+```
+
+Claude Code expands `${VAR}` and `${VAR:-default}` in `command`, `args` and `env`, which
+lets you commit this file and still let each machine override the path through its own
+environment variable.
+
+`${CLAUDE_PROJECT_DIR}` does **not** help here, even though it exists: Claude Code sets it
+in the *spawned server's* environment, not in its own, so it has no value yet when
+`.mcp.json` is expanded and has to be written as `${CLAUDE_PROJECT_DIR:-.}` — which in
+practice falls back to `.`. A server that genuinely wants the project root should read
+`process.env.CLAUDE_PROJECT_DIR` at runtime.
+
+## Environment variables
+
+| Variable | Default | What it does |
 | --- | --- | --- |
-| `XAMPP_DIR` | `C:\xampp` | Instalación de XAMPP |
-| `XAMPP_APACHE_SERVICE` | `Apache2.4` | Nombre del servicio Windows de Apache |
-| `XAMPP_MYSQL_SERVICE` | `mysql` | Nombre del servicio Windows de MySQL |
-| `MYSQL_HOST` | `127.0.0.1` | Host MySQL por defecto |
-| `MYSQL_PORT` | `3306` | Puerto MySQL por defecto |
-| `MYSQL_USER` | `root` | Usuario MySQL por defecto |
-| `MYSQL_PASSWORD` | *(vacío)* | Contraseña MySQL por defecto |
-| `XAMPP_MCP_DATA_DIR` | directorio de trabajo | **Raíz a la que se confina toda ruta de archivo** (export, import, diagramas) |
-| `XAMPP_PHP_SCRIPTS_DIR` | `<XAMPP_DIR>\htdocs` | **Raíz desde la que `php_cli_run` puede ejecutar scripts** |
-| `XAMPP_MCP_REMOTE_RENDER` | *(desactivado)* | Pon `1` para permitir que `diagram_render` suba el diagrama al renderizador remoto |
+| `XAMPP_DIR` | `C:\xampp` | XAMPP installation |
+| `XAMPP_APACHE_SERVICE` | `Apache2.4` | Apache Windows service name |
+| `XAMPP_MYSQL_SERVICE` | `mysql` | MySQL Windows service name |
+| `MYSQL_HOST` | `127.0.0.1` | Default MySQL host |
+| `MYSQL_PORT` | `3306` | Default MySQL port |
+| `MYSQL_USER` | `root` | Default MySQL user |
+| `MYSQL_PASSWORD` | *(empty)* | Default MySQL password |
+| `XAMPP_MCP_DATA_DIR` | working directory | **Root every file path is confined to** (export, import, diagrams) |
+| `XAMPP_PHP_SCRIPTS_DIR` | `<XAMPP_DIR>\htdocs` | **Root `php_cli_run` may execute scripts from** |
+| `XAMPP_MCP_REMOTE_RENDER` | *(disabled)* | Set to `1` to let `diagram_render` upload the diagram to the remote renderer |
 
-Las tres últimas son límites de seguridad. Léelas en [SECURITY.md](SECURITY.md) antes de ampliarlas.
+The last three are security boundaries. Read [SECURITY.md](SECURITY.md) before widening
+them.
 
-## Confirmación de operaciones destructivas
+## Confirming destructive operations
 
-Las tools que escriben (`db_create`, `query_execute`, `db_import`, `user_create`, `grant_manage`, `db_export`) no actúan sin confirmación.
+The writing tools (`db_create`, `query_execute`, `db_import`, `user_create`,
+`grant_manage`, `db_export`) do not act without confirmation.
 
-Si tu cliente MCP soporta *elicitation*, **te pregunta a ti**: «¿Crear la base "ventas"?». Aceptas y continúa; rechazas y no se toca nada. Si tu cliente no lo soporta, la tool devuelve un error pidiendo que se reenvíe con `confirmed: true`, como antes.
+If your MCP client supports *elicitation*, it **asks you**: "Create the database
+\"ventas\"?". Accept and it proceeds; decline and nothing is touched. If your client does
+not support it, the tool returns an error asking to resend with `confirmed: true`, as
+before.
 
-Puedes seguir enviando `confirmed: true` explícitamente para saltarte la pregunta — útil en scripts.
+You can still pass `confirmed: true` explicitly to skip the prompt — useful in scripts.
 
-## Notas de uso importantes
+## Important usage notes
 
-- Si Apache/MySQL están apagados, primero debes iniciarlos manualmente desde XAMPP Control Panel. El MCP nunca los arranca solo: te lo pide y espera tu confirmación.
-- Para nombres de base/tabla usa `snake_case` (`_`) y evita `-`.
-- El MCP usa UTF-8 (`utf8mb4`) para preservar tildes y caracteres especiales.
+- If Apache/MySQL are down, you must start them yourself from the XAMPP Control Panel. The
+  server never starts them on its own: it asks you and waits for your confirmation.
+- Use `snake_case` (`_`) for database and table names, and avoid `-`.
+- The server uses UTF-8 (`utf8mb4`) so accents and special characters survive.
 
-## Diagramas ER (flujo recomendado)
+## ER diagrams (recommended flow)
 
-Cuando pidas un diagrama de base de datos en VS Code chat:
+When you ask for a database diagram in VS Code chat:
 
-1. Ejecutar `diagram_er` para obtener Mermaid desde el esquema real. **No sale de la máquina.**
-2. Previsualizar en chat con `renderMermaidDiagram` usando `structuredContent.previewRequest.args.markup`.
-3. Si el usuario confirma SVG, ejecutar `diagram_render` con `structuredContent.renderRequest.args`.
+1. Run `diagram_er` to get Mermaid from the real schema. **It never leaves the machine.**
+2. Preview it in chat with `renderMermaidDiagram`, using
+   `structuredContent.previewRequest.args.markup`.
+3. If the user confirms they want SVG, run `diagram_render` with
+   `structuredContent.renderRequest.args`.
 
-El paso 3 requiere `XAMPP_MCP_REMOTE_RENDER=1`: renderiza vía Kroki, un servicio remoto, así que los nombres reales de tus tablas y columnas salen de la máquina. Sin esa variable la tool valida el Mermaid y devuelve solo el bloque de texto.
+Step 3 requires `XAMPP_MCP_REMOTE_RENDER=1`: it renders through Kroki, a remote service, so
+your real table and column names leave the machine. Without that variable the tool
+validates the Mermaid and returns only the text block.
 
-Nota de compatibilidad:
-- `renderMermaidDiagram` es una capacidad del chat de VS Code, no de este MCP: su nombre y disponibilidad los controla VS Code. Se introdujo en 1.109 (January 2026) y desde 1.121 vive en la extensión integrada `Mermaid Markdown Features`.
-- **Usa VS Code 1.131 o superior**: entre 1.129.1 y 1.130.x una regresión impedía registrar el tool y la llamada falla con `Tool "renderMermaidDiagram" was not contributed`.
-- El paso de preview es opcional: si el tool no existe en tu cliente, el Mermaid ya viene en la salida de texto de `diagram_er`. Para SVG, usar `diagram_render`.
+Compatibility notes:
+- `renderMermaidDiagram` is a VS Code chat capability, not something this server provides:
+  VS Code controls its name and availability. It was introduced in 1.109 (January 2026) and
+  since 1.121 lives in the built-in `Mermaid Markdown Features` extension.
+- **Use VS Code 1.131 or later**: between 1.129.1 and 1.130.x a regression prevented the
+  tool from being registered, and the call fails with
+  `Tool "renderMermaidDiagram" was not contributed`.
+- The preview step is optional: if the tool does not exist in your client, the Mermaid is
+  already in `diagram_er`'s text output. For SVG, use `diagram_render`.
 
-## Desarrollo
+## Development
 
 ```powershell
 npm install
-npm run lint    # typecheck de src y tests
-npm test        # node:test, sin dependencias extra
+npm run lint    # typechecks src and tests
+npm test        # node:test, no extra dependencies
 npm run build
 ```
 
-## Documentación
+## Documentation
 
-- Lista completa de tools: [docs/tools.md](docs/tools.md)
-- Modelo de seguridad: [SECURITY.md](SECURITY.md)
-- Historial de cambios: [CHANGELOG.md](CHANGELOG.md)
+- Full tool list: [docs/tools.md](docs/tools.md)
+- Security model: [SECURITY.md](SECURITY.md)
+- Change history: [CHANGELOG.md](CHANGELOG.md)
 
-## Licencia
+## License
 
-Este proyecto está bajo licencia MIT. Consulta [LICENSE](LICENSE).
+This project is MIT licensed. See [LICENSE](LICENSE).

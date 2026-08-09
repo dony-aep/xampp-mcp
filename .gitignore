@@ -3,3 +3,5 @@ dist/
 .env
 *.log
 PLAN.md
+# Default XAMPP_MCP_DATA_DIR: dumps from db_export and SVGs from diagram_render.
+mcp-data/

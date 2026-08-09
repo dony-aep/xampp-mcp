@@ -23,6 +23,8 @@ Si solo se sube uno, el servidor se anuncia a los clientes MCP con la versión a
 
 ## Paso 2 — CHANGELOG
 
+El changelog está en **dos idiomas y ambos son obligatorios**: `CHANGELOG.md` (inglés, el principal) y `CHANGELOG.es.md`. Aplicar cada punto de abajo a los dos ficheros, con el mismo contenido. Si solo se actualiza uno, quedan desincronizados y el lector del otro idioma ve una release incompleta.
+
 - Mover lo que esté en `## [Unreleased]` a una sección nueva `## [X.Y.Z] - YYYY-MM-DD`.
 - Actualizar los links del final: el de `[Unreleased]` pasa a comparar contra el tag nuevo, y se añade la línea `[X.Y.Z]: .../compare/v<anterior>...vX.Y.Z`.
 - Si la release incluye cambios de seguridad, usar una sección `### Security` y describir **qué era explotable**, no solo qué se cambió.
@@ -39,13 +41,13 @@ npm run build
 npm pack --dry-run
 ```
 
-`npm pack --dry-run` debe listar `dist/`, `README.md`, `LICENSE`, `docs/` y `package.json` — y **no** debe listar `tests/` ni `src/`.
+`npm pack --dry-run` debe listar `dist/`, `README.md`, `README.es.md`, `LICENSE`, `docs/` y `package.json` — y **no** debe listar `tests/` ni `src/`.
 
 ## Paso 4 — Documentación que suele quedarse atrás
 
 Antes de commitear, revisar si la release las toca:
 
-- `README.md` — tabla de variables de entorno, requisitos, flujo de diagramas
+- `README.md` **y `README.es.md`** — tabla de variables de entorno, requisitos, flujo de diagramas. Los dos, siempre en paralelo
 - `docs/tools.md` — inputs/outputs si cambió alguna tool
 - `SECURITY.md` — si cambió cualquier límite (rutas, credenciales, egress de red)
 - `CLAUDE.md` — si cambió la arquitectura o algún invariante de seguridad
@@ -57,8 +59,8 @@ Antes de commitear, revisar si la release las toca:
 UN solo commit por versión. Incluir explícitamente los dos archivos de versión:
 
 ```powershell
-git add package.json src/version.ts CHANGELOG.md
-git add README.md docs/tools.md SECURITY.md CLAUDE.md .env.example  # los que apliquen
+git add package.json src/version.ts CHANGELOG.md CHANGELOG.es.md
+git add README.md README.es.md docs/tools.md SECURITY.md CLAUDE.md .env.example  # los que apliquen
 git commit -m "chore: release vX.Y.Z" -m "<resumen de los cambios clave>"
 git push origin main
 ```

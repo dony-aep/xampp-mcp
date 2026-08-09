@@ -95,6 +95,7 @@ If `diagram_render` reports rendering disabled, explain the env var and why it i
 
 ## Gotchas
 
+- **The README and CHANGELOG are bilingual, and nothing enforces it.** English is primary (`README.md`, `CHANGELOG.md`); Spanish counterparts are `README.es.md` and `CHANGELOG.es.md`. Any edit to one must be mirrored in the other in the same commit — no test catches the drift, so a half-translated release just silently ships. `SECURITY.md` is English-only and `docs/tools.md` is Spanish-only; neither has a counterpart yet.
 - `src/version.ts` duplicates the version in `package.json`. A test asserts they match; that drift is what caused the 1.1.2 release.
 - **Never parse the MySQL CLI's tabular output by splitting on tabs.** It misaligns silently on any value containing a tab or newline, and cannot tell `NULL` from `""`. Where the server controls the SQL, select `JSON_OBJECT(...)` and use `queryJsonRows`, which passes `--raw` — without it the CLI escapes backslashes and corrupts JSON's own escapes. `query_readonly` / `query_execute` still return raw `stdout` because their SQL is arbitrary, and their `outputSchema` says so.
 - MariaDB 10.4 (what XAMPP ships) has `JSON_OBJECT` but **not** `JSON_ARRAYAGG`, so aggregate row-by-row (one JSON document per line) rather than building an array server-side.

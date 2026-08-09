@@ -18,6 +18,7 @@
   "files": [
     "dist",
     "README.md",
+    "README.es.md",
     "LICENSE",
     "docs",
     "package.json"

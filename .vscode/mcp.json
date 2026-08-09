@@ -8,7 +8,7 @@
       ],
       "env": {
         "XAMPP_DIR": "C:\\xampp",
-        "XAMPP_MCP_DATA_DIR": "${workspaceFolder}"
+        "XAMPP_MCP_DATA_DIR": "${workspaceFolder}/mcp-data"
       }
     }
   }
