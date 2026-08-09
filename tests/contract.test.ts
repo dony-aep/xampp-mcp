@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
 
 import { loadEnvironment } from "../src/config/env.js";
+import { requiresConfirmation } from "../src/runtime/confirmation.js";
 import { createToolRegistry } from "../src/tools/registry.js";
 import { parseGrants } from "../src/tools/grantsInspect.js";
 import { parseListeningPorts } from "../src/tools/stackStatus.js";
@@ -78,7 +79,7 @@ describe("tool registry contract", () => {
     assert.equal(registry.get("diagram_render")?.annotations?.openWorldHint, true);
   });
 
-  it("requires explicit confirmation on every destructive tool", () => {
+  it("gates every destructive tool behind confirmation", () => {
     const destructive = tools.filter((tool) => tool.annotations?.destructiveHint === true);
     assert.ok(destructive.length > 0);
 
@@ -88,9 +89,17 @@ describe("tool registry contract", () => {
         continue;
       }
 
+      assert.ok(requiresConfirmation(tool), `${tool.name} is destructive and must be confirmation-gated`);
+    }
+  });
+
+  it("keeps `confirmed` optional so the user can be asked instead", () => {
+    // If the schema forced `confirmed`, an agent would always supply it and the
+    // elicitation prompt would never reach the user.
+    for (const tool of tools.filter(requiresConfirmation)) {
       assert.ok(
-        tool.inputSchema.required?.includes("confirmed"),
-        `${tool.name} is destructive and must require "confirmed"`,
+        !tool.inputSchema.required?.includes("confirmed"),
+        `${tool.name} must not mark "confirmed" as required`,
       );
     }
   });

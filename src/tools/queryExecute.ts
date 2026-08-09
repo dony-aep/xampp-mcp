@@ -15,13 +15,13 @@ export function createQueryExecuteTool(environment: AppEnvironment): RegisteredT
       properties: {
         sql: { type: "string" },
         database: { type: "string" },
-        confirmed: { type: "boolean" },
+        confirmed: { type: "boolean", description: "Set to true to proceed. May be omitted: clients that support elicitation will ask the user instead." },
         host: { type: "string" },
         port: { type: "number" },
         user: { type: "string" },
         password: { type: "string" },
       },
-      required: ["sql", "confirmed"],
+      required: ["sql"],
       additionalProperties: false,
     },
     outputSchema: {

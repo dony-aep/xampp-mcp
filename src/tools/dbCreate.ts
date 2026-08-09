@@ -18,13 +18,13 @@ export function createDbCreateTool(environment: AppEnvironment): RegisteredTool 
       properties: {
         database: { type: "string" },
         ifNotExists: { type: "boolean" },
-        confirmed: { type: "boolean" },
+        confirmed: { type: "boolean", description: "Set to true to proceed. May be omitted: clients that support elicitation will ask the user instead." },
         host: { type: "string" },
         port: { type: "number" },
         user: { type: "string" },
         password: { type: "string" },
       },
-      required: ["database", "confirmed"],
+      required: ["database"],
       additionalProperties: false,
     },
     outputSchema: {

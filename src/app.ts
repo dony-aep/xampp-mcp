@@ -7,7 +7,14 @@ import {
 
 import { loadEnvironment } from "./config/env.js";
 import { createToolRegistry } from "./tools/registry.js";
-import { toToolErrorResult } from "./runtime/errors.js";
+import {
+  buildConfirmationRequest,
+  buildStartMysqlRequest,
+  clientCanElicit,
+  readConfirmation,
+  requiresConfirmation,
+} from "./runtime/confirmation.js";
+import { ToolExecutionError, toToolErrorResult } from "./runtime/errors.js";
 import { SERVER_NAME, SERVER_VERSION } from "./version.js";
 
 /**
@@ -47,6 +54,11 @@ export function buildServer(): McpServer {
         tools: {},
       },
       supportedProtocolVersions: PROTOCOL_VERSIONS,
+      inputRequired: {
+        // One confirmation round is all these tools ever need; the default of
+        // 8 would let a confused client loop.
+        maxRounds: 3,
+      },
       cacheHints: {
         "tools/list": { ttlMs: TOOL_LIST_CACHE_TTL_MS, cacheScope: "private" },
         "server/discover": { ttlMs: TOOL_LIST_CACHE_TTL_MS, cacheScope: "private" },
@@ -66,10 +78,48 @@ export function buildServer(): McpServer {
           : {}),
         ...(tool.annotations ? { annotations: tool.annotations } : {}),
       },
-      async (args) => {
+      async (args, ctx) => {
+        const toolArgs = (args ?? {}) as Record<string, unknown>;
+        const clientCapabilities = server.server.getClientCapabilities();
+        const canElicit = clientCanElicit(ctx, clientCapabilities);
+
+        // Confirmation gate. Asking the user beats failing with "set
+        // confirmed: true" and hoping the agent retries — but only where the
+        // client can answer, since an unanswerable input_required is a typed
+        // protocol error, not a graceful degradation.
+        if (canElicit && requiresConfirmation(tool) && toolArgs.confirmed !== true) {
+          const answer = readConfirmation(ctx);
+
+          if (answer === undefined) {
+            return buildConfirmationRequest(tool, toolArgs);
+          }
+
+          if (answer === false) {
+            // Must be an error result: the tool declares an outputSchema, and a
+            // plain text result without structuredContent fails validation.
+            return toToolErrorResult(
+              new ToolExecutionError(
+                `${tool.name} was declined by the user; nothing was changed.`,
+                "USER_DECLINED",
+              ),
+            );
+          }
+
+          toolArgs.confirmed = true;
+        }
+
         try {
-          return await tool.handler((args ?? {}) as Record<string, unknown>);
+          return await tool.handler(toolArgs);
         } catch (error) {
+          // The server never starts MySQL itself. Where the client can ask,
+          // turn the guidance into a real prompt instead of an error string
+          // the agent has to interpret.
+          if (canElicit && error instanceof ToolExecutionError && error.code === "MYSQL_UNREACHABLE") {
+            if (readConfirmation(ctx) === undefined) {
+              return buildStartMysqlRequest(error.message);
+            }
+          }
+
           return toToolErrorResult(error);
         }
       },

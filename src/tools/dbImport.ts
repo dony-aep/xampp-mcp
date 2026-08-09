@@ -15,13 +15,13 @@ export function createDbImportTool(environment: AppEnvironment): RegisteredTool 
       properties: {
         database: { type: "string" },
         inputPath: { type: "string" },
-        confirmed: { type: "boolean" },
+        confirmed: { type: "boolean", description: "Set to true to proceed. May be omitted: clients that support elicitation will ask the user instead." },
         host: { type: "string" },
         port: { type: "number" },
         user: { type: "string" },
         password: { type: "string" },
       },
-      required: ["database", "inputPath", "confirmed"],
+      required: ["database", "inputPath"],
       additionalProperties: false,
     },
     outputSchema: {
