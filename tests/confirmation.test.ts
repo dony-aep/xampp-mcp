@@ -167,4 +167,18 @@ describe("the prompt the user actually sees", () => {
     assert.match(request.params.message, /XAMPP Control Panel/);
     assert.match(request.params.message, /will not start it for you/i);
   });
+
+  it("asks for no fields on the retry prompt either", () => {
+    // The same dead end as above, one builder over. `readConfirmation` reads
+    // only the accept/decline action and never the response body, so a
+    // required field here gates Accept behind a tick nothing consumes.
+    const schema = confirmRequestOf(buildStartMysqlRequest("MySQL is not reachable.")).params
+      .requestedSchema as {
+      properties?: Record<string, unknown>;
+      required?: string[];
+    };
+
+    assert.deepEqual(schema.required ?? [], [], "the retry prompt must not require any field");
+    assert.deepEqual(Object.keys(schema.properties ?? {}), []);
+  });
 });

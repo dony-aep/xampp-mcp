@@ -117,17 +117,13 @@ export function buildStartMysqlRequest(detail: string): InputRequiredResult {
   return inputRequired({
     inputRequests: {
       [CONFIRM_KEY]: inputRequired.elicit({
-        message: `${detail}\n\nStart MySQL from the XAMPP Control Panel, then confirm to retry. This server will not start it for you.`,
+        message: `${detail}\n\nStart MySQL from the XAMPP Control Panel, then accept to retry. This server will not start it for you.`,
+        // No fields, for the same reason as the confirmation prompt above:
+        // accepting is the answer, and a required field would gate Accept
+        // behind a tick that `readConfirmation` never reads.
         requestedSchema: {
           type: "object",
-          properties: {
-            [CONFIRM_KEY]: {
-              type: "boolean",
-              title: "MySQL is running",
-              description: "Retry the operation now that MySQL has been started",
-            },
-          },
-          required: [CONFIRM_KEY],
+          properties: {},
         },
       }),
     },
