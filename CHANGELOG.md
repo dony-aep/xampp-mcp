@@ -45,6 +45,12 @@ security defects. See [SECURITY.md](SECURITY.md) for the resulting model.
   dump is now rejected with instructions to re-export portable.
 
 ### Added
+- Added multi-round-trip (MRTR) confirmation: instead of failing with "set
+  confirmed: true" and hoping the agent retries, the server now asks the user
+  through the client and continues when they accept. `MYSQL_UNREACHABLE` becomes
+  a "start MySQL, then confirm" prompt for every database tool at once.
+  Clients that do not support elicitation keep the previous error verbatim, and
+  passing `confirmed: true` still short-circuits the prompt.
 - Added `grants_inspect`: read-only audit of MySQL accounts and their
   privileges, closing the loop left open by `user_create` and `grant_manage`.
 - Added `outputSchema` to all 13 tools, so `structuredContent` is declared and
@@ -71,6 +77,19 @@ security defects. See [SECURITY.md](SECURITY.md) for the resulting model.
   not exist; it now creates it, matching `diagram_render`.
 - Fixed `grants_inspect` reporting the MySQL CLI's "Grants for user@host" header
   row as if it were a grant.
+- Fixed result parsing that split the MySQL CLI's tabular output on tabs, which
+  silently misaligned columns whenever a value contained a tab or a newline, and
+  could not tell `NULL` from an empty string. `db_inspect`, `diagram_er` and
+  `grants_inspect` now ask the server for `JSON_OBJECT(...)` and parse real JSON.
+  (`--raw` is required for this: without it the CLI escapes backslashes on the
+  way out and corrupts JSON's own escape sequences.)
+- Changed `db_inspect` to return genuinely structured output — `tableCount`,
+  `totalSizeMb`, `estimatedRows` and a typed `tables` array — instead of three
+  blobs of raw CLI text.
+- **Breaking:** `confirmed` is no longer a required argument on the tools that
+  accept it. While it was required, an agent always supplied it and the
+  confirmation prompt could never reach the user. It is still honored, and the
+  handlers still refuse to act without it.
 
 ### Removed
 - **Breaking:** removed `preflight_check` (folded into `stack_status`).

@@ -82,6 +82,14 @@ Si instalaste el paquete localmente (`npm i xampp-mcp`), puedes usar:
 
 Las tres últimas son límites de seguridad. Léelas en [SECURITY.md](SECURITY.md) antes de ampliarlas.
 
+## Confirmación de operaciones destructivas
+
+Las tools que escriben (`db_create`, `query_execute`, `db_import`, `user_create`, `grant_manage`, `db_export`) no actúan sin confirmación.
+
+Si tu cliente MCP soporta *elicitation*, **te pregunta a ti**: «¿Crear la base "ventas"?». Aceptas y continúa; rechazas y no se toca nada. Si tu cliente no lo soporta, la tool devuelve un error pidiendo que se reenvíe con `confirmed: true`, como antes.
+
+Puedes seguir enviando `confirmed: true` explícitamente para saltarte la pregunta — útil en scripts.
+
 ## Notas de uso importantes
 
 - Si Apache/MySQL están apagados, primero debes iniciarlos manualmente desde XAMPP Control Panel. El MCP nunca los arranca solo: te lo pide y espera tu confirmación.

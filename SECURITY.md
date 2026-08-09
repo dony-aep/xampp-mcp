@@ -70,6 +70,22 @@ modes — another process running as the same user can read it during the call.
   `XAMPP_MCP_REMOTE_RENDER=1` only if you accept that your real table and column
   names leave the machine. `diagram_er` never touches the network.
 
+### Confirmation
+
+Write-capable tools are gated on confirmation, and the gate lives in one place
+(`app.ts`) rather than being re-implemented per tool.
+
+Where the client supports elicitation the user is asked directly and a decline
+leaves nothing changed. Where it does not, the tool refuses and tells the caller
+to pass `confirmed: true` — the pre-2.0.0 behavior. The capability is checked
+before asking, because returning an unanswerable input request is a typed
+protocol error rather than a graceful degradation.
+
+`confirmed` is deliberately **not** a required argument: while it was, an agent
+always supplied it and the prompt could never reach a human. The handlers still
+call `requireConfirmation` themselves, so the guarantee does not rest on the
+central gate alone.
+
 ### Annotations
 
 Tool annotations feed the client's confirmation UI, so an inaccurate one

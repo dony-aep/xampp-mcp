@@ -1,4 +1,4 @@
-import { executeMysqlSql } from "../runtime/mysqlClient.js";
+import { queryJsonRows } from "../runtime/mysqlClient.js";
 import { ToolExecutionError, toToolTextResult } from "../runtime/errors.js";
 import { getBoolean, getOptionalString, getString } from "../runtime/validators.js";
 import { assertIdentifier, escapeSqlLiteral } from "../security/policy.js";
@@ -16,6 +16,7 @@ interface ColumnRow {
   COLUMN_TYPE: string;
   IS_NULLABLE: string;
   COLUMN_KEY: string;
+  ORDINAL_POSITION?: number;
 }
 
 interface ForeignKeyRow {
@@ -23,94 +24,7 @@ interface ForeignKeyRow {
   COLUMN_NAME: string;
   REFERENCED_TABLE_NAME: string;
   REFERENCED_COLUMN_NAME: string;
-}
-
-function valueOrEmpty(row: Record<string, string>, key: string): string {
-  return (row[key] ?? "").trim();
-}
-
-function parseTabularOutput(stdout: string): Array<Record<string, string>> {
-  const lines = stdout
-    .split(/\r?\n/)
-    .map((line) => line.trimEnd())
-    .filter((line) => line.length > 0);
-
-  if (lines.length < 2) {
-    return [];
-  }
-
-  const header = lines[0];
-  if (!header) {
-    return [];
-  }
-
-  const headers = header.split("\t").map((item) => item.trim());
-  if (headers.length === 0) {
-    return [];
-  }
-
-  const rows: Array<Record<string, string>> = [];
-
-  for (const line of lines.slice(1)) {
-    const cells = line.split("\t");
-    const row: Record<string, string> = {};
-
-    for (let index = 0; index < headers.length; index += 1) {
-      const key = headers[index];
-      if (!key) {
-        continue;
-      }
-
-      row[key] = (cells[index] ?? "").trim();
-    }
-
-    rows.push(row);
-  }
-
-  return rows;
-}
-
-function parseTableRows(stdout: string): TableRow[] {
-  const rows = parseTabularOutput(stdout);
-
-  return rows
-    .map((row) => ({
-      TABLE_NAME: valueOrEmpty(row, "TABLE_NAME"),
-    }))
-    .filter((row) => row.TABLE_NAME.length > 0);
-}
-
-function parseColumnRows(stdout: string): ColumnRow[] {
-  const rows = parseTabularOutput(stdout);
-
-  return rows
-    .map((row) => ({
-      TABLE_NAME: valueOrEmpty(row, "TABLE_NAME"),
-      COLUMN_NAME: valueOrEmpty(row, "COLUMN_NAME"),
-      COLUMN_TYPE: valueOrEmpty(row, "COLUMN_TYPE"),
-      IS_NULLABLE: valueOrEmpty(row, "IS_NULLABLE"),
-      COLUMN_KEY: valueOrEmpty(row, "COLUMN_KEY"),
-    }))
-    .filter((row) => row.TABLE_NAME.length > 0 && row.COLUMN_NAME.length > 0);
-}
-
-function parseForeignKeyRows(stdout: string): ForeignKeyRow[] {
-  const rows = parseTabularOutput(stdout);
-
-  return rows
-    .map((row) => ({
-      TABLE_NAME: valueOrEmpty(row, "TABLE_NAME"),
-      COLUMN_NAME: valueOrEmpty(row, "COLUMN_NAME"),
-      REFERENCED_TABLE_NAME: valueOrEmpty(row, "REFERENCED_TABLE_NAME"),
-      REFERENCED_COLUMN_NAME: valueOrEmpty(row, "REFERENCED_COLUMN_NAME"),
-    }))
-    .filter(
-      (row) =>
-        row.TABLE_NAME.length > 0 &&
-        row.COLUMN_NAME.length > 0 &&
-        row.REFERENCED_TABLE_NAME.length > 0 &&
-        row.REFERENCED_COLUMN_NAME.length > 0,
-    );
+  ORDINAL_POSITION?: number;
 }
 
 function parseTableFilter(tablesCsv: string | undefined): string[] {
@@ -205,10 +119,10 @@ export function createDiagramErTool(environment: AppEnvironment): RegisteredTool
       const schemaLiteral = escapeSqlLiteral(database);
       const tableFilterForTables = buildInClause("TABLE_NAME", selectedTables);
 
-      const tablesResult = await executeMysqlSql(environment, {
+      const tableRows = await queryJsonRows<TableRow>(environment, {
         ...mysqlConnectionFromArgs(args),
         sql: `
-SELECT TABLE_NAME
+SELECT JSON_OBJECT('TABLE_NAME', IFNULL(TABLE_NAME, ''))
 FROM information_schema.TABLES
 WHERE TABLE_SCHEMA = ${schemaLiteral}
   AND TABLE_TYPE = 'BASE TABLE'${tableFilterForTables}
@@ -216,7 +130,6 @@ ORDER BY TABLE_NAME
         `,
       });
 
-      const tableRows = parseTableRows(tablesResult.stdout);
       const tableNames = tableRows
         .map((row) => row.TABLE_NAME)
         .filter((value): value is string => typeof value === "string" && value.length > 0);
@@ -227,34 +140,59 @@ ORDER BY TABLE_NAME
 
       const tableFilterForColumns = buildInClause("TABLE_NAME", tableNames);
 
-      const columnsResult = await executeMysqlSql(environment, {
+      const fkFilter = buildInClause("kcu.TABLE_NAME", tableNames);
+
+      // Columns and foreign keys share the same table filter, so they travel
+      // together and are told apart by their "kind" field.
+      const schemaRows = await queryJsonRows<
+        ({ kind: "column" } & ColumnRow) | ({ kind: "fk" } & ForeignKeyRow)
+      >(environment, {
         ...mysqlConnectionFromArgs(args),
         sql: `
-SELECT TABLE_NAME, COLUMN_NAME, COLUMN_TYPE, IS_NULLABLE, COLUMN_KEY
+SELECT JSON_OBJECT(
+  'kind', 'column',
+  'TABLE_NAME', IFNULL(TABLE_NAME, ''),
+  'COLUMN_NAME', IFNULL(COLUMN_NAME, ''),
+  'COLUMN_TYPE', IFNULL(COLUMN_TYPE, ''),
+  'IS_NULLABLE', IFNULL(IS_NULLABLE, ''),
+  'COLUMN_KEY', IFNULL(COLUMN_KEY, ''),
+  'ORDINAL_POSITION', ORDINAL_POSITION
+) AS row_json
 FROM information_schema.COLUMNS
 WHERE TABLE_SCHEMA = ${schemaLiteral}${tableFilterForColumns}
-ORDER BY TABLE_NAME, ORDINAL_POSITION
-        `,
-      });
-
-      const fkFilter = buildInClause("kcu.TABLE_NAME", tableNames);
-      const foreignKeysResult = await executeMysqlSql(environment, {
-        ...mysqlConnectionFromArgs(args),
-        sql: `
-SELECT
-  kcu.TABLE_NAME,
-  kcu.COLUMN_NAME,
-  kcu.REFERENCED_TABLE_NAME,
-  kcu.REFERENCED_COLUMN_NAME
+UNION ALL
+SELECT JSON_OBJECT(
+  'kind', 'fk',
+  'TABLE_NAME', IFNULL(kcu.TABLE_NAME, ''),
+  'COLUMN_NAME', IFNULL(kcu.COLUMN_NAME, ''),
+  'REFERENCED_TABLE_NAME', IFNULL(kcu.REFERENCED_TABLE_NAME, ''),
+  'REFERENCED_COLUMN_NAME', IFNULL(kcu.REFERENCED_COLUMN_NAME, ''),
+  'ORDINAL_POSITION', kcu.ORDINAL_POSITION
+) AS row_json
 FROM information_schema.KEY_COLUMN_USAGE kcu
 WHERE kcu.TABLE_SCHEMA = ${schemaLiteral}
   AND kcu.REFERENCED_TABLE_NAME IS NOT NULL${fkFilter}
-ORDER BY kcu.TABLE_NAME, kcu.COLUMN_NAME
+ORDER BY 1
         `,
       });
 
-      const columnRows = parseColumnRows(columnsResult.stdout);
-      const foreignKeyRows = parseForeignKeyRows(foreignKeysResult.stdout);
+      const columnRows = schemaRows
+        .filter((row): row is { kind: "column" } & ColumnRow => row.kind === "column")
+        .sort((a, b) =>
+          a.TABLE_NAME === b.TABLE_NAME
+            ? (a.ORDINAL_POSITION ?? 0) - (b.ORDINAL_POSITION ?? 0)
+            : a.TABLE_NAME.localeCompare(b.TABLE_NAME),
+        );
+
+      const foreignKeyRows = schemaRows
+        .filter((row): row is { kind: "fk" } & ForeignKeyRow => row.kind === "fk")
+        .filter(
+          (row) =>
+            row.TABLE_NAME.length > 0 &&
+            row.COLUMN_NAME.length > 0 &&
+            row.REFERENCED_TABLE_NAME.length > 0 &&
+            row.REFERENCED_COLUMN_NAME.length > 0,
+        );
 
       const columnsByTable = new Map<string, ColumnRow[]>();
       const fkColumns = new Set<string>();

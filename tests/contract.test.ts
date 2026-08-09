@@ -4,6 +4,7 @@ import { describe, it } from "node:test";
 
 import { loadEnvironment } from "../src/config/env.js";
 import { requiresConfirmation } from "../src/runtime/confirmation.js";
+import { parseJsonRows } from "../src/runtime/mysqlClient.js";
 import { createToolRegistry } from "../src/tools/registry.js";
 import { parseGrants } from "../src/tools/grantsInspect.js";
 import { parseListeningPorts } from "../src/tools/stackStatus.js";
@@ -132,6 +133,48 @@ describe("stack_status port detection", () => {
 
   it("counts UDP bindings", () => {
     assert.ok(ports.has(5353));
+  });
+});
+
+describe("JSON row parsing survives values that break tab splitting", () => {
+  it("keeps a value containing a tab intact", () => {
+    const [row] = parseJsonRows<{ name: string }>(String.raw`{"name": "con\ttab"}`);
+    assert.equal(row?.name, "con\ttab");
+  });
+
+  it("keeps a value containing a newline intact", () => {
+    const [row] = parseJsonRows<{ name: string }>(String.raw`{"name": "linea1\nlinea2"}`);
+    assert.equal(row?.name, "linea1\nlinea2");
+  });
+
+  it("distinguishes NULL from the empty string", () => {
+    const [row] = parseJsonRows<{ a: string | null; b: string }>('{"a": null, "b": ""}');
+    assert.equal(row?.a, null);
+    assert.equal(row?.b, "");
+  });
+
+  it("keeps quotes and backslashes intact", () => {
+    const [row] = parseJsonRows<{ v: string }>(String.raw`{"v": "com\"illa y \\ barra"}`);
+    assert.equal(row?.v, 'com"illa y \\ barra');
+  });
+
+  it("preserves accented text", () => {
+    const [row] = parseJsonRows<{ v: string }>('{"v": "José Núñez"}');
+    assert.equal(row?.v, "José Núñez");
+  });
+
+  it("reads one document per line and ignores blank lines", () => {
+    const rows = parseJsonRows<{ i: number }>('{"i": 1}\r\n\r\n{"i": 2}\n');
+    assert.deepEqual(rows, [{ i: 1 }, { i: 2 }]);
+  });
+
+  it("ignores non-JSON noise such as a stray warning line", () => {
+    const rows = parseJsonRows<{ i: number }>('Warning: something\n{"i": 1}');
+    assert.deepEqual(rows, [{ i: 1 }]);
+  });
+
+  it("fails loudly on a truncated document instead of returning wrong data", () => {
+    assert.throws(() => parseJsonRows('{"i": 1'));
   });
 });
 

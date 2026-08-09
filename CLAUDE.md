@@ -46,6 +46,26 @@ The server speaks both MCP eras. This is easy to break, so:
 - `resultType`, `ttlMs` and `cacheScope` are emitted by the SDK only on modern connections; their absence in a legacy response is correct, not a bug.
 - MCP logging is deprecated as of 2026-07-28 — log to `stderr`, never via `notifications/message`.
 
+### Multi-round-trip (MRTR) confirmation
+
+The confirmation gate lives in `app.ts`, not in the tools, and returns
+`inputRequired(...)` so the client asks the user. Three traps, all found the
+hard way:
+
+- **Client capabilities are not on `ctx.mcpReq._meta`.** The SDK lifts the
+  envelope keys out of it, leaving it empty. Read `ctx.mcpReq.envelope` indexed
+  by `CLIENT_CAPABILITIES_META_KEY`; on a 2025-era connection fall back to
+  `server.server.getClientCapabilities()`.
+- **Check the capability before asking.** Returning `input_required` to a client
+  that never declared `elicitation` is a typed `-32021` error, not a graceful
+  degradation. The fallback is the old "set confirmed: true" error.
+- **A decline must be an error result.** A plain text result fails output-schema
+  validation on any tool that declares an `outputSchema` — which is all of them.
+
+`confirmed` must stay optional in the schemas. If it is required, the agent
+always supplies it and the prompt never reaches a human; `tests/contract.test.ts`
+asserts this.
+
 ## Security invariants
 
 `SECURITY.md` is the full model. These are the ones easy to regress:
@@ -76,4 +96,5 @@ If `diagram_render` reports rendering disabled, explain the env var and why it i
 ## Gotchas
 
 - `src/version.ts` duplicates the version in `package.json`. A test asserts they match; that drift is what caused the 1.1.2 release.
-- `structuredContent` is mostly raw CLI `stdout`, and the tab-splitting parsers (e.g. `diagramEr.parseTabularOutput`) break on values containing tabs or `NULL`.
+- **Never parse the MySQL CLI's tabular output by splitting on tabs.** It misaligns silently on any value containing a tab or newline, and cannot tell `NULL` from `""`. Where the server controls the SQL, select `JSON_OBJECT(...)` and use `queryJsonRows`, which passes `--raw` — without it the CLI escapes backslashes and corrupts JSON's own escapes. `query_readonly` / `query_execute` still return raw `stdout` because their SQL is arbitrary, and their `outputSchema` says so.
+- MariaDB 10.4 (what XAMPP ships) has `JSON_OBJECT` but **not** `JSON_ARRAYAGG`, so aggregate row-by-row (one JSON document per line) rather than building an array server-side.

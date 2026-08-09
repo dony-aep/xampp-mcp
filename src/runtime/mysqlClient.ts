@@ -141,14 +141,15 @@ function assertSuccess(result: CommandExecutionResult, context: string, connecti
   }
 }
 
-export async function executeMysqlSql(
+async function runMysql(
   environment: AppEnvironment,
   options: MysqlExecutionOptions,
+  extraArgs: string[] = [],
 ): Promise<CommandExecutionResult> {
   const connection = resolveConnection(environment, options);
 
   const result = await withConnectionArgs(connection, async (connectionArgs) => {
-    const args = [...connectionArgs];
+    const args = [...connectionArgs, ...extraArgs];
 
     if (options.database) {
       args.push(options.database);
@@ -167,6 +168,54 @@ export async function executeMysqlSql(
 
   assertSuccess(result, "MySQL query", connection);
   return result;
+}
+
+export async function executeMysqlSql(
+  environment: AppEnvironment,
+  options: MysqlExecutionOptions,
+): Promise<CommandExecutionResult> {
+  return await runMysql(environment, options);
+}
+
+/**
+ * Parses newline-delimited JSON, one document per line.
+ *
+ * Splitting the MySQL CLI's tabular output on tabs silently misaligns columns
+ * whenever a value contains a tab or is NULL. Asking the server for
+ * `JSON_OBJECT(...)` sidesteps that: the result is a single column whose text
+ * has no literal tabs or newlines, because JSON escapes them.
+ */
+export function parseJsonRows<T>(stdout: string): T[] {
+  return stdout
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter((line) => line.startsWith("{") || line.startsWith("["))
+    .map((line) => {
+      try {
+        return JSON.parse(line) as T;
+      } catch (error) {
+        throw new ToolExecutionError(
+          `Could not parse the JSON row returned by MySQL: ${error instanceof Error ? error.message : "unknown error"}`,
+          "MALFORMED_RESULT",
+        );
+      }
+    });
+}
+
+/**
+ * Runs a query whose columns are a single `JSON_OBJECT(...)` and returns the
+ * decoded rows.
+ *
+ * `--raw` is required: without it the CLI escapes backslashes on the way out,
+ * turning JSON's own `\t` escape into `\\t` and corrupting every value that
+ * contains one. `--skip-column-names` drops the header row.
+ */
+export async function queryJsonRows<T>(
+  environment: AppEnvironment,
+  options: MysqlExecutionOptions,
+): Promise<T[]> {
+  const result = await runMysql(environment, options, ["--raw", "--skip-column-names"]);
+  return parseJsonRows<T>(result.stdout);
 }
 
 export async function exportDatabase(

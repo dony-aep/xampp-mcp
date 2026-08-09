@@ -4,6 +4,8 @@
 
 Parámetros de conexión comunes (opcionales en todas las tools de MySQL): `host`, `port`, `user`, `password`. Si se omiten se usan los valores de entorno.
 
+Las tools cuyo SQL controla el servidor (`db_inspect`, `diagram_er`, `grants_inspect`) piden los resultados como JSON al propio MySQL en vez de partir la salida del CLI por tabuladores. Por eso distinguen `NULL` de cadena vacía y no se desalinean con valores que contengan tabuladores o saltos de línea.
+
 ---
 
 ## Diagnóstico
@@ -41,7 +43,7 @@ SQL general con capacidad de escritura (`INSERT`, `UPDATE`, `DELETE`, DDL). Acep
 
 Input:
 - `sql: string`
-- `confirmed: boolean` (obligatorio)
+- `confirmed: boolean` — ver «Confirmación» abajo
 - `database?: string`
 
 ---
@@ -49,10 +51,12 @@ Input:
 ## Bases de datos
 
 ### db_inspect
-Estado de una base: metadatos de esquema, resumen y detalle de tablas.
+Estado de una base: metadatos de esquema, resumen y detalle de tablas, en una sola consulta.
 
 Input:
 - `database: string`
+
+Salida estructurada: `exists`, `characterSet`, `collation`, `tableCount`, `totalSizeMb`, `estimatedRows` y un array `tables` con `name`, `engine`, `rows`, `sizeMb`, `createdAt` y `updatedAt`. Los valores ausentes son `null`, no cadena vacía.
 
 ### db_create
 Crea una base con `utf8mb4` / `utf8mb4_unicode_ci`.
@@ -60,7 +64,7 @@ Crea una base con `utf8mb4` / `utf8mb4_unicode_ci`.
 Input:
 - `database: string`
 - `ifNotExists?: boolean` (default `true`)
-- `confirmed: boolean`
+- `confirmed: boolean` — ver «Confirmación» abajo
 
 ---
 
@@ -74,7 +78,7 @@ Input:
 - `userPassword: string`
 - `hostScope?: string` (default `%`)
 - `ifNotExists?: boolean` (default `true`)
-- `confirmed: boolean`
+- `confirmed: boolean` — ver «Confirmación» abajo
 
 ### grant_manage
 Otorga privilegios a un usuario sobre una base.
@@ -85,7 +89,7 @@ Input:
 - `privileges: string` — lista separada por coma, o `*` para `ALL PRIVILEGES`
 - `hostScope?: string` (default `%`)
 - `withGrantOption?: boolean`
-- `confirmed: boolean`
+- `confirmed: boolean` — ver «Confirmación» abajo
 
 Cada privilegio se valida contra una allowlist de privilegios estáticos de MySQL. Un token desconocido se rechaza en vez de interpolarse en el `GRANT`.
 
@@ -110,7 +114,7 @@ Input:
 - `outputPath?: string` — confinado a `XAMPP_MCP_DATA_DIR`
 - `includeCreateDatabase?: boolean` (default `true`)
 - `addDropTable?: boolean` (default `true`)
-- `confirmed: boolean`
+- `confirmed: boolean` — ver «Confirmación» abajo
 
 Sin `outputPath`, escribe en `<XAMPP_MCP_DATA_DIR>/<database>-<timestamp>.sql`. El directorio se crea si no existe.
 
@@ -122,7 +126,7 @@ Importa un archivo SQL a una base.
 Input:
 - `database: string`
 - `inputPath: string` — confinado a `XAMPP_MCP_DATA_DIR`
-- `confirmed: boolean`
+- `confirmed: boolean` — ver «Confirmación» abajo
 
 Rechaza dumps que se redirigen solos: si el archivo trae `USE` o `CREATE DATABASE` apuntando a otra base, la importación se aborta. Sin esa comprobación, restaurar un backup "en una copia de pruebas" ejecutaría los `DROP TABLE` del dump **sobre la base original**, reportando éxito. El error te dice cómo re-exportar portable.
 
@@ -178,14 +182,19 @@ Tipos Mermaid soportados: `erDiagram`, `flowchart`, `graph`, `sequenceDiagram`, 
 ## Políticas transversales
 
 ### Cuando MySQL está apagado
-Las tools de base de datos devuelven `MYSQL_UNREACHABLE` con instrucciones guiadas:
+
+El servidor **nunca** arranca MySQL por su cuenta.
+
+Si el cliente soporta elicitation, las tools de base de datos preguntan directamente: *«Arranca MySQL desde el XAMPP Control Panel y confirma para reintentar»*. Al confirmar, la operación se reintenta sola.
+
+Si no lo soporta, devuelven `MYSQL_UNREACHABLE` con las mismas instrucciones en texto, y el flujo es manual:
 
 1. Pedir al usuario que abra XAMPP Control Panel.
 2. Pedir que inicie MySQL manualmente.
 3. Esperar confirmación del usuario.
 4. Reintentar.
 
-No ejecutar `mysql_start.bat` automáticamente.
+En ningún caso se ejecuta `mysql_start.bat` automáticamente.
 
 ### Nombres de identificadores
 `snake_case` (letras, números y `_`), empezando por letra o `_`. El guion `-` no se permite; el error sugiere el reemplazo.
@@ -200,4 +209,17 @@ Ejemplo inválido: `database-example-2026` → sugiere `database_example_2026`
 - El contenido con tildes (`á`, `é`, `ñ`) se guarda tal cual.
 
 ### Confirmación
-Toda tool con `destructiveHint: true` exige `confirmed: true`, excepto `php_cli_run`, que está limitada por su raíz de scripts. El test suite lo verifica.
+
+Toda tool con `destructiveHint: true` está gateada por confirmación, excepto `php_cli_run`, que está limitada por su raíz de scripts. El test suite lo verifica.
+
+**`confirmed` es opcional, no obligatorio.** El comportamiento depende de lo que soporte tu cliente MCP:
+
+| Situación | Qué pasa |
+| --- | --- |
+| Envías `confirmed: true` | Se ejecuta directo, sin preguntar |
+| Lo omites y el cliente soporta *elicitation* | El servidor **le pregunta al usuario** («¿Crear la base "x"?»); si acepta, continúa; si rechaza, no se cambia nada |
+| Lo omites y el cliente **no** soporta elicitation | Error `CONFIRMATION_REQUIRED` pidiendo que se reenvíe con `confirmed: true` |
+
+Era obligatorio hasta la 2.0.0. Dejó de serlo por una razón concreta: mientras el esquema lo exigía, el agente siempre lo enviaba y la pregunta nunca llegaba al usuario.
+
+Los handlers siguen rechazando la operación sin confirmación, así que el gate no depende solo de esta capa.

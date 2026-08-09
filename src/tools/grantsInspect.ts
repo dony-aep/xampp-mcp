@@ -1,4 +1,4 @@
-import { executeMysqlSql } from "../runtime/mysqlClient.js";
+import { executeMysqlSql, queryJsonRows } from "../runtime/mysqlClient.js";
 import { toToolTextResult } from "../runtime/errors.js";
 import { getOptionalString } from "../runtime/validators.js";
 import { assertHost, assertUsername, escapeSqlLiteral } from "../security/policy.js";
@@ -16,27 +16,13 @@ interface AccountGrants extends AccountRow {
   error?: string;
 }
 
-function parseAccounts(stdout: string): AccountRow[] {
-  const lines = stdout
-    .split(/\r?\n/)
-    .map((line) => line.trim())
-    .filter((line) => line.length > 0);
-
-  // The first row is the header emitted by the MySQL CLI.
-  return lines.slice(1).flatMap((line) => {
-    const [user, host] = line.split("\t");
-    if (user === undefined || host === undefined) {
-      return [];
-    }
-
-    return [{ user, host }];
-  });
-}
-
 /**
  * Keeps only real GRANT statements. The MySQL CLI prints a
  * "Grants for user@host" header first, and a bare `startsWith("GRANT")` matches
  * it too, so the separator is required.
+ *
+ * SHOW GRANTS returns a single column, so there is no tab-splitting hazard
+ * here — unlike the account listing, which asks for JSON instead.
  */
 export function parseGrants(stdout: string): string[] {
   return stdout
@@ -103,12 +89,10 @@ export function createGrantsInspectTool(environment: AppEnvironment): Registered
 
         accounts = [{ user: username, host: hostScope ?? "%" }];
       } else {
-        const listed = await executeMysqlSql(environment, {
+        accounts = await queryJsonRows<AccountRow>(environment, {
           ...connection,
-          sql: "SELECT User AS user, Host AS host FROM mysql.user ORDER BY User, Host",
+          sql: "SELECT JSON_OBJECT('user', User, 'host', Host) FROM mysql.user ORDER BY User, Host",
         });
-
-        accounts = parseAccounts(listed.stdout);
       }
 
       const reported: AccountGrants[] = [];
