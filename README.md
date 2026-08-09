@@ -7,7 +7,7 @@ Habla la revisión **`2026-07-28`** del protocolo MCP y también la era legacy (
 ## Requisitos
 
 - Windows
-- Node.js 20+
+- Node.js 22+
 - XAMPP instalado (por defecto en `C:\xampp`)
 
 ## Instalación

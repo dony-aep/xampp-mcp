@@ -90,6 +90,10 @@ security defects. See [SECURITY.md](SECURITY.md) for the resulting model.
   accept it. While it was required, an agent always supplied it and the
   confirmation prompt could never reach the user. It is still honored, and the
   handlers still refuse to act without it.
+- **Breaking:** raised the minimum Node version from 20 to 22. Node 20 reached
+  end-of-life on 2026-03-24, and `npm test` could not run there at all: the test
+  script passes a glob to `node --test`, which Node 20 does not expand. That also
+  blocked `prepublishOnly`, so a release could not have been cut from Node 20.
 
 ### Removed
 - **Breaking:** removed `preflight_check` (folded into `stack_status`).
