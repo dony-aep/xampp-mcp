@@ -82,8 +82,13 @@ describe("readConfirmation", () => {
     assert.equal(readConfirmation(fakeContext({})), undefined);
   });
 
-  it("returns true when the user accepted and ticked the box", () => {
-    const ctx = fakeContext({ inputResponses: { confirm: { action: "accept", content: { confirm: true } } } });
+  it("returns true when the user accepted, with no body to read", () => {
+    const ctx = fakeContext({ inputResponses: { confirm: { action: "accept" } } });
+    assert.equal(readConfirmation(ctx), true);
+  });
+
+  it("returns true on accept even if the client echoes an empty body", () => {
+    const ctx = fakeContext({ inputResponses: { confirm: { action: "accept", content: {} } } });
     assert.equal(readConfirmation(ctx), true);
   });
 
@@ -94,11 +99,6 @@ describe("readConfirmation", () => {
 
   it("returns false when the user cancelled", () => {
     const ctx = fakeContext({ inputResponses: { confirm: { action: "cancel" } } });
-    assert.equal(readConfirmation(ctx), false);
-  });
-
-  it("returns false when the dialog was accepted but the box left unticked", () => {
-    const ctx = fakeContext({ inputResponses: { confirm: { action: "accept", content: { confirm: false } } } });
     assert.equal(readConfirmation(ctx), false);
   });
 
@@ -146,16 +146,19 @@ describe("the prompt the user actually sees", () => {
     assert.ok(request.params.message.includes(sql), "the user must see what they are approving");
   });
 
-  it("asks for a single boolean, which is what readConfirmation reads back", () => {
+  it("asks for no fields at all, because accept/decline is the answer", () => {
+    // Regression guard. A required field here blocks the client's Accept
+    // button until the user also fills it in, which is a dead end: the user
+    // cannot approve the operation at all.
     const schema = requestOf(dbCreate, { database: "x" }).params.requestedSchema as {
       type: string;
-      properties: Record<string, { type: string }>;
-      required: string[];
+      properties?: Record<string, unknown>;
+      required?: string[];
     };
 
     assert.equal(schema.type, "object");
-    assert.equal(schema.properties.confirm?.type, "boolean");
-    assert.deepEqual(schema.required, ["confirm"]);
+    assert.deepEqual(schema.required ?? [], [], "the confirmation prompt must not require any field");
+    assert.deepEqual(Object.keys(schema.properties ?? {}), []);
   });
 
   it("tells the user the server will not start MySQL for them", () => {

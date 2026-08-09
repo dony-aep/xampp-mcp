@@ -1,6 +1,5 @@
 import {
   CLIENT_CAPABILITIES_META_KEY,
-  acceptedContent,
   inputRequired,
   type ClientCapabilities,
   type InputRequiredResult,
@@ -51,20 +50,22 @@ export function clientCanElicit(
   return initializeCapabilities?.elicitation !== undefined;
 }
 
-/** Reads the user's answer on a re-entry. `undefined` means "not asked yet". */
+/**
+ * Reads the user's answer on a re-entry. `undefined` means "not asked yet".
+ *
+ * The accept/decline action *is* the answer, so nothing is read from the
+ * response body. Asking for a boolean field on top of it would be a second,
+ * redundant confirmation — and a required one blocks the Accept button until
+ * the user also ticks it, which is a dead end rather than a safeguard.
+ */
 export function readConfirmation(ctx: ServerContext): boolean | undefined {
   const responses = ctx.mcpReq.inputResponses;
-  if (!responses) {
+  if (!responses || !(CONFIRM_KEY in responses)) {
     return undefined;
   }
 
-  const accepted = acceptedContent<{ [CONFIRM_KEY]: boolean }>(responses, CONFIRM_KEY);
-  if (!accepted) {
-    // Present but declined or cancelled.
-    return CONFIRM_KEY in responses ? false : undefined;
-  }
-
-  return accepted[CONFIRM_KEY] === true;
+  const response = responses[CONFIRM_KEY] as { action?: string } | undefined;
+  return response?.action === "accept";
 }
 
 function describeOperation(tool: RegisteredTool, args: Record<string, unknown>): string {
@@ -98,16 +99,10 @@ export function buildConfirmationRequest(
     inputRequests: {
       [CONFIRM_KEY]: inputRequired.elicit({
         message: describeOperation(tool, args),
+        // No fields: accepting the request is the confirmation.
         requestedSchema: {
           type: "object",
-          properties: {
-            [CONFIRM_KEY]: {
-              type: "boolean",
-              title: "Confirm",
-              description: "Proceed with this operation",
-            },
-          },
-          required: [CONFIRM_KEY],
+          properties: {},
         },
       }),
     },
