@@ -1,6 +1,6 @@
 ---
-name: release
-description: Publica una release de xampp-mcp en npm y GitHub — bump de versión en lockstep (package.json + src/version.ts), CHANGELOG, verificaciones, tag y release siguiendo las convenciones del propio repo
+name: release-npm
+description: Publica una release de xampp-mcp en npm y GitHub — bump de versión en lockstep (package.json + src/version.ts), los dos CHANGELOG, verificaciones, tag y release siguiendo las convenciones del propio repo. Nombrada `release-npm` y no `release` a propósito: existe una skill global `release` para apps Android/Gradle (APK firmado, gradlew) que no aplica a este paquete npm, y el nombre corto la invocaba a ella.
 disable-model-invocation: true
 ---
 

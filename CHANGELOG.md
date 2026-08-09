@@ -62,6 +62,9 @@ security defects. See [SECURITY.md](SECURITY.md) for the resulting model.
 - Added a test suite (`npm test`, `node:test`, no new dependencies) covering the
   security fixes, the tool-registry contract and server identity.
 - Added `SECURITY.md`.
+- Added Spanish counterparts for the README and the changelog (`README.es.md`,
+  `CHANGELOG.es.md`), with English as the primary language. `README.es.md` ships
+  in the package alongside `README.md`.
 
 ### Changed
 - **Breaking:** migrated from `@modelcontextprotocol/sdk` v1 to
