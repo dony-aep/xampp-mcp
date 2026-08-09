@@ -7,7 +7,8 @@
         "${workspaceFolder}/dist/server.js"
       ],
       "env": {
-        "XAMPP_DEFAULT_MODE": "console"
+        "XAMPP_DIR": "C:\\xampp",
+        "XAMPP_MCP_DATA_DIR": "${workspaceFolder}/mcp-data"
       }
     }
   }

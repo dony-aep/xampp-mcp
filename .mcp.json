@@ -1,0 +1,12 @@
+{
+  "mcpServers": {
+    "xampp": {
+      "command": "node",
+      "args": ["./dist/server.js"],
+      "env": {
+        "XAMPP_DIR": "C:\\xampp",
+        "XAMPP_MCP_DATA_DIR": "${XAMPP_MCP_DATA_DIR:-./mcp-data}"
+      }
+    }
+  }
+}

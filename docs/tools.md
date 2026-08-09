@@ -1,249 +1,225 @@
 # Tools disponibles
 
-## preflight_check
-Valida rutas críticas de XAMPP y estado de puertos.
+13 tools. Todas declaran `outputSchema`, así que `structuredContent` es validable por el cliente.
+
+Parámetros de conexión comunes (opcionales en todas las tools de MySQL): `host`, `port`, `user`, `password`. Si se omiten se usan los valores de entorno.
+
+Las tools cuyo SQL controla el servidor (`db_inspect`, `diagram_er`, `grants_inspect`) piden los resultados como JSON al propio MySQL en vez de partir la salida del CLI por tabuladores. Por eso distinguen `NULL` de cadena vacía y no se desalinean con valores que contengan tabuladores o saltos de línea.
+
+---
+
+## Diagnóstico
+
+### stack_status
+Estado de rutas de XAMPP, procesos (`httpd.exe`, `mysqld.exe`), servicios Windows y puertos en escucha.
 
 Input:
 - `apachePort?: number` (default `80`)
 - `mysqlPort?: number` (default `3306`)
 
-## stack_status
-Muestra estado de procesos (`httpd.exe`, `mysqld.exe`) y servicios Windows.
+Si detecta módulos apagados, devuelve `requiresUserAction: true` y recomendaciones para que el usuario los active manualmente en XAMPP Control Panel. **No debe iniciar módulos automáticamente por terminal.**
 
-Si detecta módulos apagados, devuelve recomendaciones para que el usuario los active manualmente en XAMPP Control Panel y confirme cuando estén listos.
-No debe iniciar módulos automáticamente por terminal.
+> Reemplaza a `preflight_check`, eliminada en 2.0.0: ambas compartían las mismas comprobaciones de rutas.
 
-Input: ninguno.
+---
 
-## Política cuando MySQL está apagado
+## Consultas SQL
 
-Las tools de base de datos (`db_create`, `query_execute`, `db_import`, `db_export`, etc.) devuelven un error guiado cuando MySQL no es alcanzable.
-
-Flujo esperado:
-- Pedir al usuario que abra XAMPP Control Panel.
-- Pedir que inicie MySQL manualmente.
-- Esperar confirmación del usuario.
-- Reintentar la operación.
-
-No ejecutar `mysql_start.bat` automáticamente.
-
-## Reglas de validación (nombres)
-
-Política aplicada: usar `snake_case` (letras, números y `_`) y **no usar `-`**.
-
-Hay dos validadores de identificadores (misma regla práctica):
-
-- **Base de datos**
-	- Debe empezar por letra o `_`
-	- Permite letras, números y `_`
-- **Tabla**
-	- Debe empezar por letra o `_`
-	- Permite letras, números y `_`
-
-Campos de **base de datos** (no aceptan `-`):
-- `db_create.database`
-- `db_inspect.database`
-- `db_export.database`
-- `db_import.database`
-- `grant_manage.database`
-
-### Ejemplo válido para `db_create`
-
-```json
-{
-	"database": "mcp_test_2026",
-	"ifNotExists": true,
-	"confirmed": true
-}
-```
-
-### Ejemplo que falla en `db_create.database`
-
-```json
-{
-	"database": "database-example-2026",
-	"ifNotExists": true,
-	"confirmed": true
-}
-```
-
-Sugerencia esperada: `database_example_2026`.
-
-## Política de codificación de texto (UTF-8)
-
-- El MCP usa UTF-8 (`utf8mb4`) para conexión SQL y export/import.
-- Antes de ejecutar SQL, el MCP fuerza `SET NAMES utf8mb4 COLLATE utf8mb4_unicode_ci` en la sesión.
-- `db_create` crea la base con `CHARACTER SET utf8mb4` y `COLLATE utf8mb4_unicode_ci`.
-- No se debe "detectar idioma" para cambiar encoding: español e inglés usan la misma política UTF-8.
-- Si el contenido lleva tildes (`á`, `é`, `ñ`), se debe guardar tal cual; no remover ni normalizar caracteres.
-
-Ejemplo recomendado de texto:
-- Español: `José Núñez - información pública`
-- Inglés: `John Smith - public information`
-
-## query_readonly
-Ejecuta solo consultas `SELECT`, `SHOW`, `DESCRIBE`, `EXPLAIN`.
+### query_readonly
+Ejecuta **una sola** consulta de lectura.
 
 Input:
 - `sql: string`
 - `database?: string`
-- `host?: string`
-- `port?: number`
-- `user?: string`
-- `password?: string`
 
-## query_execute
-Ejecuta SQL general con capacidad de escritura (`INSERT`, `UPDATE`, `DELETE`, DDL).
+Rechaza, por diseño:
+- Más de una sentencia (`SELECT 1; DROP ...`), porque el CLI de MySQL ejecuta todo lo que recibe por stdin.
+- Cualquier cosa que no empiece por `SELECT` / `SHOW` / `DESCRIBE` / `EXPLAIN`.
+- `INTO OUTFILE` / `INTO DUMPFILE`, que escriben archivos con la cuenta del servicio MySQL.
+- `EXPLAIN ANALYZE` sobre algo que no sea `SELECT`, porque ejecuta la sentencia que analiza.
+
+### query_execute
+SQL general con capacidad de escritura (`INSERT`, `UPDATE`, `DELETE`, DDL). Acepta SQL arbitrario a propósito.
 
 Input:
 - `sql: string`
-- `confirmed: boolean`
+- `confirmed: boolean` — ver «Confirmación» abajo
 - `database?: string`
-- `host?: string`
-- `port?: number`
-- `user?: string`
-- `password?: string`
 
-## db_inspect
-Muestra estado de una base de datos con resumen y detalle de tablas.
+---
+
+## Bases de datos
+
+### db_inspect
+Estado de una base: metadatos de esquema, resumen y detalle de tablas, en una sola consulta.
 
 Input:
 - `database: string`
-- `host?: string`
-- `port?: number`
-- `user?: string`
-- `password?: string`
 
-## db_create
-Crea una base de datos.
+Salida estructurada: `exists`, `characterSet`, `collation`, `tableCount`, `totalSizeMb`, `estimatedRows` y un array `tables` con `name`, `engine`, `rows`, `sizeMb`, `createdAt` y `updatedAt`. Los valores ausentes son `null`, no cadena vacía.
+
+### db_create
+Crea una base con `utf8mb4` / `utf8mb4_unicode_ci`.
 
 Input:
 - `database: string`
 - `ifNotExists?: boolean` (default `true`)
-- `confirmed: boolean`
-- `host?: string`
-- `port?: number`
-- `user?: string`
-- `password?: string`
+- `confirmed: boolean` — ver «Confirmación» abajo
 
-## user_create
-Crea usuario MySQL.
+---
+
+## Usuarios y privilegios
+
+### user_create
+Crea un usuario MySQL.
 
 Input:
 - `username: string`
 - `userPassword: string`
 - `hostScope?: string` (default `%`)
 - `ifNotExists?: boolean` (default `true`)
-- `confirmed: boolean`
-- `host?: string`
-- `port?: number`
-- `user?: string`
-- `password?: string` (contraseña admin para ejecutar la sentencia)
+- `confirmed: boolean` — ver «Confirmación» abajo
 
-## grant_manage
+### grant_manage
 Otorga privilegios a un usuario sobre una base.
 
 Input:
 - `database: string`
 - `username: string`
+- `privileges: string` — lista separada por coma, o `*` para `ALL PRIVILEGES`
 - `hostScope?: string` (default `%`)
-- `privileges: string` (lista separada por coma o `*`)
 - `withGrantOption?: boolean`
-- `confirmed: boolean`
-- `host?: string`
-- `port?: number`
-- `user?: string`
-- `password?: string`
+- `confirmed: boolean` — ver «Confirmación» abajo
 
-## db_export
-Exporta una base a archivo SQL.
+Cada privilegio se valida contra una allowlist de privilegios estáticos de MySQL. Un token desconocido se rechaza en vez de interpolarse en el `GRANT`.
+
+### grants_inspect
+Read-only. Lista cuentas MySQL y sus privilegios (`SHOW GRANTS`). Es el complemento de auditoría de las dos anteriores.
+
+Input:
+- `username?: string` — omítelo para listar todas las cuentas
+- `hostScope?: string`
+
+Una cuenta ilegible no aborta el reporte: se devuelve con su `error`.
+
+---
+
+## Backup
+
+### db_export
+Exporta una base a un archivo SQL.
 
 Input:
 - `database: string`
-- `outputPath?: string`
+- `outputPath?: string` — confinado a `XAMPP_MCP_DATA_DIR`
 - `includeCreateDatabase?: boolean` (default `true`)
 - `addDropTable?: boolean` (default `true`)
-- `confirmed: boolean`
-- `host?: string`
-- `port?: number`
-- `user?: string`
-- `password?: string`
+- `confirmed: boolean` — ver «Confirmación» abajo
 
-## db_import
-Importa SQL a una base.
+Sin `outputPath`, escribe en `<XAMPP_MCP_DATA_DIR>/<database>-<timestamp>.sql`. El directorio se crea si no existe.
 
-Input:
-- `database: string`
-- `inputPath: string`
-- `confirmed: boolean`
-- `host?: string`
-- `port?: number`
-- `user?: string`
-- `password?: string`
+**`includeCreateDatabase` decide si el dump es portable.** Con `true` (el default), mysqldump añade `CREATE DATABASE` y `USE <origen>`, así que el dump solo puede restaurarse sobre **su propia base**. Si vas a restaurar con otro nombre, exporta con `includeCreateDatabase: false`.
 
-## php_cli_run
-Ejecuta script PHP con `php.exe` de XAMPP.
-
-Input:
-- `scriptPath: string`
-- `args?: string`
-
-## diagram_er
-Genera un diagrama ER en Mermaid a partir del esquema real de MySQL (`information_schema`).
+### db_import
+Importa un archivo SQL a una base.
 
 Input:
 - `database: string`
-- `tables?: string` (lista opcional separada por comas, p. ej. `users,orders`)
+- `inputPath: string` — confinado a `XAMPP_MCP_DATA_DIR`
+- `confirmed: boolean` — ver «Confirmación» abajo
+
+Rechaza dumps que se redirigen solos: si el archivo trae `USE` o `CREATE DATABASE` apuntando a otra base, la importación se aborta. Sin esa comprobación, restaurar un backup "en una copia de pruebas" ejecutaría los `DROP TABLE` del dump **sobre la base original**, reportando éxito. El error te dice cómo re-exportar portable.
+
+---
+
+## PHP
+
+### php_cli_run
+Ejecuta un script PHP con el `php.exe` de XAMPP.
+
+Input:
+- `scriptPath: string` — debe estar dentro de `XAMPP_PHP_SCRIPTS_DIR` y terminar en `.php`
+- `args?: string[]` — un elemento por argumento
+
+Anotada `destructiveHint: true, openWorldHint: true`: ejecutar PHP arbitrario puede borrar archivos y abrir red. Sigue siendo ejecución de código arbitrario dentro de su raíz — ver [SECURITY.md](../SECURITY.md).
+
+---
+
+## Diagramas
+
+### diagram_er
+Genera Mermaid ER desde el esquema real (`information_schema`). No toca la red.
+
+Input:
+- `database: string`
+- `tables?: string` — lista opcional separada por comas
 - `show_columns?: boolean` (default `true`)
 - `show_types?: boolean` (default `true`)
-- `host?: string`
-- `port?: number`
-- `user?: string`
-- `password?: string`
 
 Salida:
-- Bloque de texto Mermaid (` ```mermaid ... ``` `)
-- `structuredContent.mermaid` con el código del diagrama
-- `structuredContent.previewRequest` para previsualizar primero con `renderMermaidDiagram`
-- `structuredContent.renderRequest` con payload sugerido para llamar `diagram_render`
+- Bloque de texto Mermaid
+- `structuredContent.mermaid`
+- `structuredContent.previewRequest` para previsualizar con `renderMermaidDiagram`
+- `structuredContent.renderRequest` con payload mínimo (`code`) para `diagram_render`
 
-Notas:
-- `diagram_er` no genera SVG automáticamente; prioriza la previsualización rápida en chat.
-- Para SVG, usar `diagram_render` solo cuando el usuario lo solicite.
-- La previsualización con `renderMermaidDiagram` es una capacidad del chat de VS Code (introducida en VS Code 1.109, January 2026).
-- En clientes MCP que no exponen `renderMermaidDiagram`, usar `diagram_render` y/o el bloque Mermaid textual como fallback.
-
-Flujo recomendado en VS Code chat:
-1. Ejecutar `mcp_xamppmcp_diagram_er`.
-2. Llamar `renderMermaidDiagram` usando `structuredContent.previewRequest.args.markup` para previsualización rápida.
-3. Preguntar al usuario en el idioma actual de la conversación si también quiere el SVG.
-4. Si responde que sí, llamar `mcp_xamppmcp_diagram_render` con `structuredContent.renderRequest.args`.
-
-## diagram_render
-Valida Mermaid, renderiza SVG y opcionalmente guarda archivo en disco.
+### diagram_render
+Valida Mermaid y renderiza SVG.
 
 Input:
-- `code: string` (código Mermaid)
+- `code: string`
 - `title?: string`
-- `database?: string` (para nombrar archivo por defecto)
-- `render_image?: boolean` (default `true`; si es `false`, solo valida y devuelve texto)
+- `database?: string`
+- `render_image?: boolean` (default `true`)
 - `save_file?: boolean` (default `true`)
-- `outputPath?: string` (ruta opcional de salida para el SVG)
+- `outputPath?: string` — confinado a `XAMPP_MCP_DATA_DIR`
 
-Tipos Mermaid soportados al inicio del código:
-- `erDiagram`, `flowchart`, `graph`, `sequenceDiagram`, `classDiagram`
-- `stateDiagram-v2`, `stateDiagram`, `journey`, `gantt`, `pie`
-- `gitGraph`, `gitgraph`, `mindmap`, `timeline`, `quadrantChart`
-- `sankey-beta`, `sankey`, `xychart-beta`, `xychart`, `block-beta`, `block`
+**Requiere `XAMPP_MCP_REMOTE_RENDER=1`.** El render usa Kroki, un servicio remoto, así que el código del diagrama —incluidos los nombres reales de tus tablas y columnas— sale de la máquina. Sin la variable, la tool valida y devuelve solo el Mermaid en texto.
 
-Salida:
-- Bloque de texto Mermaid validado
-- Bloque de imagen `image/svg+xml` cuando el render remoto está disponible
-- `structuredContent` con `diagramType`, `title`, `mermaid`, `rendered`, `saved`, `outputPath`
+Tipos Mermaid soportados: `erDiagram`, `flowchart`, `graph`, `sequenceDiagram`, `classDiagram`, `stateDiagram-v2`, `stateDiagram`, `journey`, `gantt`, `pie`, `gitGraph`, `mindmap`, `timeline`, `quadrantChart`, `sankey-beta`, `xychart-beta`, `block-beta`.
 
-Notas:
-- `diagram_render` usa render remoto (Kroki) para producir SVG, por eso tiene `openWorldHint: true`.
-- Si no hay conectividad o falla el render remoto, la tool devuelve fallback textual con el Mermaid.
-- Si `save_file=true` y no se envía `outputPath`, el archivo se guarda por defecto en `diagrams/<database>.svg` (o `diagrams/<title>.svg`) en la raíz del proyecto.
-- Si una llamada solo envía `code`, la tool también intenta inferir la base de datos desde un comentario Mermaid `%% database: <db>` para evitar guardar como `diagram.svg`.
-- `diagram_er` publica `renderRequest.args` con payload mínimo (`code`) para máxima compatibilidad con clientes que validan esquemas de tools de forma estricta (y evitan errores por propiedades adicionales).
+---
+
+## Políticas transversales
+
+### Cuando MySQL está apagado
+
+El servidor **nunca** arranca MySQL por su cuenta.
+
+Si el cliente soporta elicitation, las tools de base de datos preguntan directamente: *«Arranca MySQL desde el XAMPP Control Panel y confirma para reintentar»*. Al confirmar, la operación se reintenta sola.
+
+Si no lo soporta, devuelven `MYSQL_UNREACHABLE` con las mismas instrucciones en texto, y el flujo es manual:
+
+1. Pedir al usuario que abra XAMPP Control Panel.
+2. Pedir que inicie MySQL manualmente.
+3. Esperar confirmación del usuario.
+4. Reintentar.
+
+En ningún caso se ejecuta `mysql_start.bat` automáticamente.
+
+### Nombres de identificadores
+`snake_case` (letras, números y `_`), empezando por letra o `_`. El guion `-` no se permite; el error sugiere el reemplazo.
+
+Ejemplo válido: `mcp_test_2026`
+Ejemplo inválido: `database-example-2026` → sugiere `database_example_2026`
+
+### Codificación (UTF-8)
+- Conexión, export e import usan `utf8mb4`.
+- Antes de cada sentencia se fuerza `SET NAMES utf8mb4 COLLATE utf8mb4_unicode_ci`.
+- No se "detecta idioma" para cambiar encoding: español e inglés usan la misma política.
+- El contenido con tildes (`á`, `é`, `ñ`) se guarda tal cual.
+
+### Confirmación
+
+Toda tool con `destructiveHint: true` está gateada por confirmación, excepto `php_cli_run`, que está limitada por su raíz de scripts. El test suite lo verifica.
+
+**`confirmed` es opcional, no obligatorio.** El comportamiento depende de lo que soporte tu cliente MCP:
+
+| Situación | Qué pasa |
+| --- | --- |
+| Envías `confirmed: true` | Se ejecuta directo, sin preguntar |
+| Lo omites y el cliente soporta *elicitation* | El servidor **le pregunta al usuario** («¿Crear la base "x"?»); si acepta, continúa; si rechaza, no se cambia nada |
+| Lo omites y el cliente **no** soporta elicitation | Error `CONFIRMATION_REQUIRED` pidiendo que se reenvíe con `confirmed: true` |
+
+Era obligatorio hasta la 2.0.0. Dejó de serlo por una razón concreta: mientras el esquema lo exigía, el agente siempre lo enviaba y la pregunta nunca llegaba al usuario.
+
+Los handlers siguen rechazando la operación sin confirmación, así que el gate no depende solo de esta capa.

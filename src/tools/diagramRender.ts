@@ -1,10 +1,11 @@
-import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
+import type { CallToolResult } from "@modelcontextprotocol/server";
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import { request } from "node:https";
 
 import { ToolExecutionError, toToolTextResult } from "../runtime/errors.js";
 import { getBoolean, getOptionalString, getString } from "../runtime/validators.js";
+import { resolveContainedPath } from "../security/policy.js";
 import type { AppEnvironment } from "../config/env.js";
 import type { RegisteredTool } from "./types.js";
 
@@ -44,17 +45,19 @@ function resolveOutputPath(args: {
   outputPath?: string;
   database?: string;
   title?: string;
+  dataDir: string;
 }): string {
   if (args.outputPath && args.outputPath.trim().length > 0) {
     const normalized = args.outputPath.trim();
-    return normalized.toLowerCase().endsWith(".svg") ? normalized : `${normalized}.svg`;
+    const withExtension = normalized.toLowerCase().endsWith(".svg") ? normalized : `${normalized}.svg`;
+    return resolveContainedPath(withExtension, args.dataDir, "outputPath");
   }
 
   const baseFromDatabase = args.database ? sanitizeFileName(args.database) : "";
   const baseFromTitle = args.title ? sanitizeFileName(args.title) : "";
   const fileBase = baseFromDatabase || baseFromTitle || "diagram";
 
-  return path.join(process.cwd(), "diagrams", `${fileBase}.svg`);
+  return path.join(args.dataDir, "diagrams", `${fileBase}.svg`);
 }
 
 function extractDatabaseHint(code: string): string | undefined {
@@ -99,6 +102,28 @@ function detectDiagramType(code: string): string {
   return matched;
 }
 
+/**
+ * Turns a renderer response into SVG, or throws.
+ *
+ * **The status check is what rejects a failed render, and the payload check
+ * cannot stand in for it.** Kroki reports failure with an SVG *error image* — a
+ * red "Error 500: Internal Server Error" picture — carried by an HTTP 500. That
+ * body satisfies a `<svg>` content check, so dropping the status check as
+ * redundant would make the tool write Kroki's error picture to disk and hand it
+ * back as the user's diagram.
+ */
+export function svgFromRenderResponse(statusCode: number, payload: string): string {
+  if (statusCode < 200 || statusCode >= 300) {
+    throw new ToolExecutionError(`Remote Mermaid render failed (${statusCode})`, "RENDER_FAILED");
+  }
+
+  if (!payload.toLowerCase().includes("<svg")) {
+    throw new ToolExecutionError("Renderer did not return valid SVG content", "RENDER_FAILED");
+  }
+
+  return payload;
+}
+
 export async function renderMermaidToSvg(code: string): Promise<string> {
   return await new Promise<string>((resolve, reject) => {
     const req = request(
@@ -120,18 +145,11 @@ export async function renderMermaidToSvg(code: string): Promise<string> {
         });
 
         response.on("end", () => {
-          const statusCode = response.statusCode ?? 0;
-          if (statusCode < 200 || statusCode >= 300) {
-            reject(new ToolExecutionError(`Remote Mermaid render failed (${statusCode})`, "RENDER_FAILED"));
-            return;
+          try {
+            resolve(svgFromRenderResponse(response.statusCode ?? 0, payload));
+          } catch (error) {
+            reject(error);
           }
-
-          if (!payload.toLowerCase().includes("<svg")) {
-            reject(new ToolExecutionError("Renderer did not return valid SVG content", "RENDER_FAILED"));
-            return;
-          }
-
-          resolve(payload);
         });
       },
     );
@@ -145,10 +163,11 @@ export async function renderMermaidToSvg(code: string): Promise<string> {
   });
 }
 
-export function createDiagramRenderTool(_environment: AppEnvironment): RegisteredTool {
+export function createDiagramRenderTool(environment: AppEnvironment): RegisteredTool {
   return {
     name: "diagram_render",
-    description: "Validates Mermaid code and returns a rendered SVG image when possible",
+    description:
+      "Validates Mermaid code and returns a rendered SVG image. Rendering uploads the diagram source to the remote Kroki service and is disabled unless XAMPP_MCP_REMOTE_RENDER is enabled; without it the tool validates and returns the Mermaid text only.",
     inputSchema: {
       type: "object",
       properties: {
@@ -161,6 +180,21 @@ export function createDiagramRenderTool(_environment: AppEnvironment): Registere
       },
       required: ["code"],
       additionalProperties: false,
+    },
+    outputSchema: {
+      type: "object",
+      properties: {
+        title: { type: "string" },
+        diagramType: { type: "string" },
+        mermaid: { type: "string" },
+        rendered: { type: "boolean" },
+        mimeType: { type: "string" },
+        saved: { type: "boolean" },
+        outputPath: { type: "string" },
+        renderError: { type: "string" },
+      },
+      required: ["diagramType", "mermaid", "rendered"],
+      additionalProperties: true,
     },
     annotations: {
       title: "Render Mermaid Diagram",
@@ -198,12 +232,26 @@ export function createDiagramRenderTool(_environment: AppEnvironment): Registere
         });
       }
 
+      if (!environment.allowRemoteRender) {
+        return toToolTextResult(
+          `${text}\n\nSVG rendering is disabled. Rendering would upload this diagram — including your real table and column names — to the remote Kroki service. To enable it, set XAMPP_MCP_REMOTE_RENDER=1 in the MCP server environment.`,
+          {
+            title,
+            diagramType,
+            mermaid: code,
+            rendered: false,
+            renderError: "Remote rendering disabled (XAMPP_MCP_REMOTE_RENDER is not enabled)",
+          },
+        );
+      }
+
       try {
         const svg = await renderMermaidToSvg(code);
         const outputPath = resolveOutputPath({
           outputPath: outputPathInput,
           database,
           title,
+          dataDir: environment.dataDir,
         });
 
         if (saveFile) {

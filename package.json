@@ -1,6 +1,6 @@
 {
   "name": "xampp-mcp",
-  "version": "1.1.2",
+  "version": "2.0.0",
   "description": "MCP server for XAMPP and MySQL administration on Windows",
   "repository": {
     "type": "git",
@@ -18,21 +18,23 @@
   "files": [
     "dist",
     "README.md",
+    "README.es.md",
     "LICENSE",
     "docs",
     "package.json"
   ],
   "engines": {
-    "node": ">=20"
+    "node": ">=22"
   },
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "clean": "rimraf dist",
     "dev": "tsx src/server.ts",
     "start": "node dist/server.js",
-    "lint": "tsc -p tsconfig.json --noEmit",
+    "lint": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.test.json --noEmit",
+    "test": "node --import tsx --test \"tests/**/*.test.ts\"",
     "prepack": "npm run build",
-    "prepublishOnly": "npm run lint && npm run build"
+    "prepublishOnly": "npm run lint && npm test && npm run build"
   },
   "keywords": [
     "mcp",
@@ -42,7 +44,7 @@
   ],
   "license": "MIT",
   "dependencies": {
-    "@modelcontextprotocol/sdk": "^1.22.0"
+    "@modelcontextprotocol/server": "^2.0.0"
   },
   "devDependencies": {
     "@types/node": "^22.14.0",

@@ -3,14 +3,14 @@ import path from "node:path";
 import { exportDatabase } from "../runtime/mysqlClient.js";
 import { toToolTextResult } from "../runtime/errors.js";
 import { getBoolean, getOptionalString, getString } from "../runtime/validators.js";
-import { assertDatabaseIdentifier, requireConfirmation } from "../security/policy.js";
+import { assertIdentifier, requireConfirmation, resolveContainedPath } from "../security/policy.js";
 import { mysqlConnectionFromArgs } from "./shared.js";
 import type { AppEnvironment } from "../config/env.js";
 import type { RegisteredTool } from "./types.js";
 
-function defaultExportPath(database: string): string {
+function defaultExportPath(database: string, dataDir: string): string {
   const timestamp = new Date().toISOString().replace(/[:.]/g, "-");
-  return path.join(process.cwd(), `${database}-${timestamp}.sql`);
+  return path.join(dataDir, `${database}-${timestamp}.sql`);
 }
 
 export function createDbExportTool(environment: AppEnvironment): RegisteredTool {
@@ -24,29 +24,42 @@ export function createDbExportTool(environment: AppEnvironment): RegisteredTool 
         outputPath: { type: "string" },
         includeCreateDatabase: { type: "boolean" },
         addDropTable: { type: "boolean" },
-        confirmed: { type: "boolean" },
+        confirmed: { type: "boolean", description: "Set to true to proceed. May be omitted: clients that support elicitation will ask the user instead." },
         host: { type: "string" },
         port: { type: "number" },
         user: { type: "string" },
         password: { type: "string" },
       },
-      required: ["database", "confirmed"],
+      required: ["database"],
       additionalProperties: false,
+    },
+    outputSchema: {
+      type: "object",
+      properties: {
+        database: { type: "string" },
+        outputPath: { type: "string" },
+      },
+      required: ["database", "outputPath"],
+      additionalProperties: true,
     },
     annotations: {
       title: "Database Export",
-      destructiveHint: false,
+      // Writes a file, overwriting whatever is at the destination.
+      destructiveHint: true,
       openWorldHint: false,
     },
     handler: async (args) => {
       const database = getString(args.database, "database");
-      const outputPath = getOptionalString(args.outputPath, "outputPath") ?? defaultExportPath(database);
+      const requestedOutputPath = getOptionalString(args.outputPath, "outputPath");
+      const outputPath = requestedOutputPath
+        ? resolveContainedPath(requestedOutputPath, environment.dataDir, "outputPath")
+        : defaultExportPath(database, environment.dataDir);
       const includeCreateDatabase = getBoolean(args.includeCreateDatabase, "includeCreateDatabase", true);
       const addDropTable = getBoolean(args.addDropTable, "addDropTable", true);
       const confirmed = getBoolean(args.confirmed, "confirmed");
 
       requireConfirmation(confirmed, "db_export");
-      assertDatabaseIdentifier(database, "database");
+      assertIdentifier(database, "database");
 
       await exportDatabase(environment, {
         ...mysqlConnectionFromArgs(args),

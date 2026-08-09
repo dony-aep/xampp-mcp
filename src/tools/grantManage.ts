@@ -3,31 +3,16 @@ import { toToolTextResult } from "../runtime/errors.js";
 import { getBoolean, getString } from "../runtime/validators.js";
 import {
   assertHost,
-  assertDatabaseIdentifier,
+  assertIdentifier,
   assertUsername,
   escapeSqlIdentifier,
   escapeSqlLiteral,
+  normalizePrivileges,
   requireConfirmation,
 } from "../security/policy.js";
 import { mysqlConnectionFromArgs } from "./shared.js";
 import type { AppEnvironment } from "../config/env.js";
 import type { RegisteredTool } from "./types.js";
-
-function normalizePrivileges(value: string): string {
-  const trimmed = value.trim();
-  if (trimmed.length === 0) {
-    throw new Error("privileges cannot be empty");
-  }
-
-  if (trimmed === "*") {
-    return "ALL PRIVILEGES";
-  }
-
-  return trimmed
-    .split(",")
-    .map((item) => item.trim().toUpperCase())
-    .join(", ");
-}
 
 export function createGrantManageTool(environment: AppEnvironment): RegisteredTool {
   return {
@@ -41,14 +26,26 @@ export function createGrantManageTool(environment: AppEnvironment): RegisteredTo
         hostScope: { type: "string" },
         privileges: { type: "string", description: "Comma-separated list or * for all" },
         withGrantOption: { type: "boolean" },
-        confirmed: { type: "boolean" },
+        confirmed: { type: "boolean", description: "Set to true to proceed. May be omitted: clients that support elicitation will ask the user instead." },
         host: { type: "string" },
         port: { type: "number" },
         user: { type: "string" },
         password: { type: "string" },
       },
-      required: ["database", "username", "privileges", "confirmed"],
+      required: ["database", "username", "privileges"],
       additionalProperties: false,
+    },
+    outputSchema: {
+      type: "object",
+      properties: {
+        database: { type: "string" },
+        username: { type: "string" },
+        hostScope: { type: "string" },
+        privileges: { type: "string" },
+        withGrantOption: { type: "boolean" },
+      },
+      required: ["database", "username", "hostScope", "privileges"],
+      additionalProperties: true,
     },
     annotations: {
       title: "Grant Privileges",
@@ -64,7 +61,7 @@ export function createGrantManageTool(environment: AppEnvironment): RegisteredTo
       const confirmed = getBoolean(args.confirmed, "confirmed");
 
       requireConfirmation(confirmed, "grant_manage");
-      assertDatabaseIdentifier(database, "database");
+      assertIdentifier(database, "database");
       assertUsername(username);
       assertHost(hostScope);
 

@@ -1,20 +1,10 @@
 import { executeMysqlSql } from "../runtime/mysqlClient.js";
 import { toToolTextResult } from "../runtime/errors.js";
 import { getOptionalString, getString } from "../runtime/validators.js";
+import { assertReadonlyQuery } from "../security/policy.js";
 import { mysqlConnectionFromArgs } from "./shared.js";
 import type { AppEnvironment } from "../config/env.js";
 import type { RegisteredTool } from "./types.js";
-
-const READ_ONLY_PREFIXES = ["SELECT", "SHOW", "DESCRIBE", "EXPLAIN"];
-
-function assertReadonlyQuery(sql: string): void {
-  const normalized = sql.trim().replace(/\s+/g, " ").toUpperCase();
-  if (READ_ONLY_PREFIXES.some((prefix) => normalized.startsWith(prefix))) {
-    return;
-  }
-
-  throw new Error("query_readonly only accepts SELECT/SHOW/DESCRIBE/EXPLAIN statements");
-}
 
 export function createQueryReadonlyTool(environment: AppEnvironment): RegisteredTool {
   return {
@@ -32,6 +22,14 @@ export function createQueryReadonlyTool(environment: AppEnvironment): Registered
       },
       required: ["sql"],
       additionalProperties: false,
+    },
+    outputSchema: {
+      type: "object",
+      properties: {
+        stdout: { type: "string", description: "Tab-separated result rows as returned by the MySQL CLI" },
+      },
+      required: ["stdout"],
+      additionalProperties: true,
     },
     annotations: {
       title: "Read-only Query",
