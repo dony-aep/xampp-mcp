@@ -67,7 +67,7 @@ The server speaks both MCP eras. This is easy to break, so:
 ### Diagram flow (from `.github/copilot-instructions.md`)
 
 1. `diagram_er` to generate Mermaid from the real schema (stays local).
-2. Preview with `renderMermaidDiagram` using `structuredContent.previewRequest.args.markup` (VS Code chat capability, 1.109+).
+2. Preview with `renderMermaidDiagram` using `structuredContent.previewRequest.args.markup`. This is a VS Code chat capability (1.109+), not something this server provides — and it is broken in 1.129.1–1.130.x. On failure, fall back to the Mermaid text block instead of retrying.
 3. Ask, in the conversation's language, whether the user also wants SVG.
 4. Only on yes, `diagram_render` with `structuredContent.renderRequest.args` — kept minimal (`code` only) for clients that validate schemas strictly.
 

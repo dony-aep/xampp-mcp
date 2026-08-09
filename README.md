@@ -99,8 +99,9 @@ Cuando pidas un diagrama de base de datos en VS Code chat:
 El paso 3 requiere `XAMPP_MCP_REMOTE_RENDER=1`: renderiza vía Kroki, un servicio remoto, así que los nombres reales de tus tablas y columnas salen de la máquina. Sin esa variable la tool valida el Mermaid y devuelve solo el bloque de texto.
 
 Nota de compatibilidad:
-- `renderMermaidDiagram` es una capacidad del chat de VS Code (introducida en VS Code 1.109, January 2026).
-- En otros clientes MCP, usar `diagram_render` para SVG o el bloque Mermaid textual como alternativa.
+- `renderMermaidDiagram` es una capacidad del chat de VS Code, no de este MCP: su nombre y disponibilidad los controla VS Code. Se introdujo en 1.109 (January 2026) y desde 1.121 vive en la extensión integrada `Mermaid Markdown Features`.
+- **Usa VS Code 1.131 o superior**: entre 1.129.1 y 1.130.x una regresión impedía registrar el tool y la llamada falla con `Tool "renderMermaidDiagram" was not contributed`.
+- El paso de preview es opcional: si el tool no existe en tu cliente, el Mermaid ya viene en la salida de texto de `diagram_er`. Para SVG, usar `diagram_render`.
 
 ## Desarrollo
 
