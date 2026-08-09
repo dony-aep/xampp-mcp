@@ -3,6 +3,7 @@ import os from "node:os";
 import path from "node:path";
 
 import { type AppEnvironment } from "../config/env.js";
+import { assertDumpTargetsDatabase } from "../security/policy.js";
 import { runCommand, type CommandExecutionResult } from "./commandRunner.js";
 import { ToolExecutionError } from "./errors.js";
 
@@ -196,6 +197,9 @@ export async function exportDatabase(
 
   assertSuccess(result, "MySQL export", connection);
 
+  // The destination is already confined to the data root; create it so an
+  // export into a not-yet-existing subdirectory does not fail with a raw ENOENT.
+  await fs.mkdir(path.dirname(options.outputPath), { recursive: true });
   await fs.writeFile(options.outputPath, `${result.stdout}\n`, "utf8");
 
   return result;
@@ -206,6 +210,8 @@ export async function importDatabase(
   options: MysqlImportOptions,
 ): Promise<CommandExecutionResult> {
   const sql = await fs.readFile(options.inputPath, "utf8");
+
+  assertDumpTargetsDatabase(sql, options.database);
 
   return await executeMysqlSql(environment, {
     host: options.host,

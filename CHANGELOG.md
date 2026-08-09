@@ -37,6 +37,12 @@ security defects. See [SECURITY.md](SECURITY.md) for the resulting model.
   uploading diagram source — including real table and column names — to the
   remote Kroki service. Previously on by default.
 - Fixed `db_export` declaring `destructiveHint: false` while overwriting files.
+- Fixed `db_import` silently writing to the wrong database. A dump taken with
+  `includeCreateDatabase: true` carries `USE <source>`, so importing it "into"
+  another database redirected every statement back to the source — and
+  mysqldump's `DROP TABLE IF EXISTS` meant restoring a backup into a scratch
+  copy overwrote the original instead, while the tool reported success. Such a
+  dump is now rejected with instructions to re-export portable.
 
 ### Added
 - Added `grants_inspect`: read-only audit of MySQL accounts and their
@@ -61,6 +67,10 @@ security defects. See [SECURITY.md](SECURITY.md) for the resulting model.
   so reported the *remote* port of an outbound connection as in use.
 - Reduced `db_inspect` and `stack_status` to a single pass over their inputs.
 - Changed `diagram_er` to `openWorldHint: false`; it never leaves the machine.
+- Fixed `db_export` failing with a raw `ENOENT` when the output directory did
+  not exist; it now creates it, matching `diagram_render`.
+- Fixed `grants_inspect` reporting the MySQL CLI's "Grants for user@host" header
+  row as if it were a grant.
 
 ### Removed
 - **Breaking:** removed `preflight_check` (folded into `stack_status`).

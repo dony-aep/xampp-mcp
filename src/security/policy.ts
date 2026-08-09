@@ -68,7 +68,8 @@ function buildIdentifierErrorMessage(value: string, fieldName: string): string {
  * keywords can then be inspected without being fooled by a `;` or a keyword
  * that merely appears inside quotes or a comment.
  */
-export function stripLiteralsAndComments(sql: string): string {
+export function stripLiteralsAndComments(sql: string, options?: { keepQuotedIdentifiers?: boolean }): string {
+  const keepQuotedIdentifiers = options?.keepQuotedIdentifiers === true;
   let out = "";
   let index = 0;
 
@@ -102,6 +103,7 @@ export function stripLiteralsAndComments(sql: string): string {
     if (char === "'" || char === "\"" || char === "`") {
       const quote = char;
       const honorsBackslash = quote !== "`";
+      const start = index;
       index += 1;
 
       while (index < sql.length) {
@@ -125,7 +127,7 @@ export function stripLiteralsAndComments(sql: string): string {
         index += 1;
       }
 
-      out += " ";
+      out += keepQuotedIdentifiers && quote === "`" ? sql.slice(start, index) : " ";
       continue;
     }
 
@@ -134,6 +136,52 @@ export function stripLiteralsAndComments(sql: string): string {
   }
 
   return out;
+}
+
+const USE_PATTERN = /\bUSE\s+`?([A-Za-z0-9_$]+)`?/gi;
+const CREATE_DATABASE_PATTERN = /\bCREATE\s+DATABASE\s+(?:IF\s+NOT\s+EXISTS\s+)?`?([A-Za-z0-9_$]+)`?/gi;
+
+/**
+ * Databases a dump switches to on its own, via `USE` or `CREATE DATABASE`.
+ * Comments are stripped first so mysqldump's `/*!32312 IF NOT EXISTS*` + `/` guards
+ * do not hide them.
+ */
+export function extractDumpDatabases(sql: string): string[] {
+  const code = stripLiteralsAndComments(sql, { keepQuotedIdentifiers: true });
+  const names = new Set<string>();
+
+  for (const match of code.matchAll(USE_PATTERN)) {
+    if (match[1]) {
+      names.add(match[1]);
+    }
+  }
+
+  for (const match of code.matchAll(CREATE_DATABASE_PATTERN)) {
+    if (match[1]) {
+      names.add(match[1]);
+    }
+  }
+
+  return [...names];
+}
+
+/**
+ * Refuses a dump that redirects itself to a different database than the import
+ * target. A dump taken with `includeCreateDatabase` carries `USE <source>`, so
+ * importing it "into" another database silently writes to the source instead —
+ * and mysqldump's `DROP TABLE IF EXISTS` means that overwrites it.
+ */
+export function assertDumpTargetsDatabase(sql: string, database: string): void {
+  const foreign = extractDumpDatabases(sql).filter((name) => name.toLowerCase() !== database.toLowerCase());
+
+  if (foreign.length === 0) {
+    return;
+  }
+
+  throw new ToolExecutionError(
+    `This dump switches to ${foreign.map((name) => `"${name}"`).join(", ")} with its own USE/CREATE DATABASE statements, so importing it into "${database}" would write to ${foreign.length === 1 ? "that database" : "those databases"} instead — overwriting it. Re-export with "includeCreateDatabase": false to get a portable dump, or import it into ${foreign.map((name) => `"${name}"`).join(" / ")}.`,
+    "DUMP_TARGET_MISMATCH",
+  );
 }
 
 function toInspectableSql(sql: string): string {

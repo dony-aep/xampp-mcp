@@ -33,11 +33,16 @@ function parseAccounts(stdout: string): AccountRow[] {
   });
 }
 
-function parseGrants(stdout: string): string[] {
+/**
+ * Keeps only real GRANT statements. The MySQL CLI prints a
+ * "Grants for user@host" header first, and a bare `startsWith("GRANT")` matches
+ * it too, so the separator is required.
+ */
+export function parseGrants(stdout: string): string[] {
   return stdout
     .split(/\r?\n/)
     .map((line) => line.trim())
-    .filter((line) => line.length > 0 && line.toUpperCase().startsWith("GRANT"));
+    .filter((line) => /^GRANT\s/i.test(line));
 }
 
 export function createGrantsInspectTool(environment: AppEnvironment): RegisteredTool {

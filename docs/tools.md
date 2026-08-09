@@ -112,7 +112,9 @@ Input:
 - `addDropTable?: boolean` (default `true`)
 - `confirmed: boolean`
 
-Sin `outputPath`, escribe en `<XAMPP_MCP_DATA_DIR>/<database>-<timestamp>.sql`.
+Sin `outputPath`, escribe en `<XAMPP_MCP_DATA_DIR>/<database>-<timestamp>.sql`. El directorio se crea si no existe.
+
+**`includeCreateDatabase` decide si el dump es portable.** Con `true` (el default), mysqldump añade `CREATE DATABASE` y `USE <origen>`, así que el dump solo puede restaurarse sobre **su propia base**. Si vas a restaurar con otro nombre, exporta con `includeCreateDatabase: false`.
 
 ### db_import
 Importa un archivo SQL a una base.
@@ -121,6 +123,8 @@ Input:
 - `database: string`
 - `inputPath: string` — confinado a `XAMPP_MCP_DATA_DIR`
 - `confirmed: boolean`
+
+Rechaza dumps que se redirigen solos: si el archivo trae `USE` o `CREATE DATABASE` apuntando a otra base, la importación se aborta. Sin esa comprobación, restaurar un backup "en una copia de pruebas" ejecutaría los `DROP TABLE` del dump **sobre la base original**, reportando éxito. El error te dice cómo re-exportar portable.
 
 ---
 

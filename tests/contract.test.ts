@@ -4,6 +4,7 @@ import { describe, it } from "node:test";
 
 import { loadEnvironment } from "../src/config/env.js";
 import { createToolRegistry } from "../src/tools/registry.js";
+import { parseGrants } from "../src/tools/grantsInspect.js";
 import { parseListeningPorts } from "../src/tools/stackStatus.js";
 import { SERVER_NAME, SERVER_VERSION } from "../src/version.js";
 
@@ -122,5 +123,33 @@ describe("stack_status port detection", () => {
 
   it("counts UDP bindings", () => {
     assert.ok(ports.has(5353));
+  });
+});
+
+describe("grants_inspect output parsing", () => {
+  // Verbatim shape returned by the MySQL CLI for SHOW GRANTS.
+  const showGrants = [
+    "Grants for mcp_test_user@localhost",
+    "GRANT USAGE ON *.* TO `mcp_test_user`@`localhost` IDENTIFIED BY PASSWORD '*959E55D1'",
+    "GRANT SELECT, INSERT ON `xampp_mcp_test_2026`.* TO `mcp_test_user`@`localhost`",
+  ].join("\r\n");
+
+  const grants = parseGrants(showGrants);
+
+  it("drops the 'Grants for ...' header row", () => {
+    assert.ok(
+      !grants.some((grant) => grant.startsWith("Grants for")),
+      `header leaked into results: ${JSON.stringify(grants)}`,
+    );
+  });
+
+  it("keeps every real GRANT statement", () => {
+    assert.equal(grants.length, 2);
+    assert.ok(grants[0]?.startsWith("GRANT USAGE"));
+    assert.ok(grants[1]?.startsWith("GRANT SELECT, INSERT"));
+  });
+
+  it("ignores blank lines", () => {
+    assert.deepEqual(parseGrants("\r\n\r\n"), []);
   });
 });

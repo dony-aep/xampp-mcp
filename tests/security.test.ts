@@ -3,8 +3,10 @@ import path from "node:path";
 import { describe, it } from "node:test";
 
 import {
+  assertDumpTargetsDatabase,
   assertReadonlyQuery,
   escapeSqlLiteral,
+  extractDumpDatabases,
   normalizePrivileges,
   resolveContainedPath,
 } from "../src/security/policy.js";
@@ -147,6 +149,52 @@ describe("S6 - file paths must stay inside the allowed root", () => {
   it("accepts an absolute path that is inside the root", () => {
     const inside = path.join(root, "sub", "dump.sql");
     assert.equal(resolveContainedPath(inside, root, "outputPath"), inside);
+  });
+});
+
+describe("S8 - an import must not be silently redirected by the dump", () => {
+  // Verbatim head of a mysqldump taken with --databases.
+  const dumpWithUse = [
+    "-- MariaDB dump 10.19  Distrib 10.4.32-MariaDB, for Win64 (AMD64)",
+    "CREATE DATABASE /*!32312 IF NOT EXISTS*/ `origen` /*!40100 DEFAULT CHARACTER SET utf8mb4 */;",
+    "USE `origen`;",
+    "DROP TABLE IF EXISTS `usuarios`;",
+  ].join("\n");
+
+  const portableDump = ["DROP TABLE IF EXISTS `usuarios`;", "CREATE TABLE `usuarios` (id INT);"].join("\n");
+
+  it("finds the database a dump switches to, past mysqldump's version guards", () => {
+    assert.deepEqual(extractDumpDatabases(dumpWithUse), ["origen"]);
+  });
+
+  it("finds nothing in a portable dump", () => {
+    assert.deepEqual(extractDumpDatabases(portableDump), []);
+  });
+
+  it("rejects importing a self-redirecting dump into a different database", () => {
+    assert.ok(throws(() => assertDumpTargetsDatabase(dumpWithUse, "destino")));
+  });
+
+  it("allows importing it back into its own database", () => {
+    assert.doesNotThrow(() => assertDumpTargetsDatabase(dumpWithUse, "origen"));
+  });
+
+  it("compares database names case-insensitively", () => {
+    assert.doesNotThrow(() => assertDumpTargetsDatabase(dumpWithUse, "ORIGEN"));
+  });
+
+  it("allows a portable dump into any database", () => {
+    assert.doesNotThrow(() => assertDumpTargetsDatabase(portableDump, "cualquiera"));
+  });
+
+  it("is not fooled by USE appearing inside a string literal", () => {
+    const sql = "INSERT INTO t VALUES ('USE `otra`');";
+    assert.deepEqual(extractDumpDatabases(sql), []);
+  });
+
+  it("is not fooled by USE inside a plain comment", () => {
+    const sql = "-- USE `otra`\nSELECT 1;";
+    assert.deepEqual(extractDumpDatabases(sql), []);
   });
 });
 
