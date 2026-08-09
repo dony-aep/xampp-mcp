@@ -1,0 +1,75 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+# The product only runs on Windows: it spawns XAMPP's .exe files and its path
+# containment logic is drive-letter aware, so the tests must run there too.
+jobs:
+  verify:
+    runs-on: windows-latest
+
+    strategy:
+      fail-fast: false
+      matrix:
+        # The floor declared in package.json engines, and a current release.
+        node-version: ['20', '24']
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node-version }}
+          cache: npm
+
+      - run: npm ci
+
+      - name: Typecheck source and tests
+        run: npm run lint
+
+      - name: Test
+        run: npm test
+
+      - name: Build
+        run: npm run build
+
+  package:
+    runs-on: windows-latest
+    needs: verify
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: npm
+
+      - run: npm ci
+
+      - name: Verify the published package ships dist and nothing else
+        shell: pwsh
+        run: |
+          # Inspect the real tarball rather than `npm pack --json`, whose shape
+          # has changed between npm majors (array vs object keyed by name).
+          npm pack --silent
+          $tgz = Get-ChildItem -Filter *.tgz | Select-Object -First 1
+          if (-not $tgz) { Write-Error 'npm pack produced no tarball'; exit 1 }
+
+          $files = (tar -tf $tgz.FullName) -replace '^package/', '' | Where-Object { $_ -and -not $_.EndsWith('/') }
+
+          $leaked = $files | Where-Object { $_ -like 'src/*' -or $_ -like 'tests/*' -or $_ -like '.github/*' -or $_ -like '.claude/*' }
+          if ($leaked) {
+            Write-Error "These must not be published: $($leaked -join ', ')"
+            exit 1
+          }
+
+          if ($files -notcontains 'dist/server.js') {
+            Write-Error "dist/server.js is missing from the package. Contents: $($files -join ', ')"
+            exit 1
+          }
+
+          Write-Host "Package contents OK ($($files.Count) files)"

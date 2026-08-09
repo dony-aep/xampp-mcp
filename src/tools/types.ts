@@ -1,11 +1,5 @@
 import type { CallToolResult, ToolAnnotations } from "@modelcontextprotocol/server";
 
-import type { AppEnvironment } from "../config/env.js";
-
-export interface ToolContext {
-  environment: AppEnvironment;
-}
-
 export interface JsonSchemaObject {
   type: "object";
   properties?: Record<string, object>;
