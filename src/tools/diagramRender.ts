@@ -102,6 +102,28 @@ function detectDiagramType(code: string): string {
   return matched;
 }
 
+/**
+ * Turns a renderer response into SVG, or throws.
+ *
+ * **The status check is what rejects a failed render, and the payload check
+ * cannot stand in for it.** Kroki reports failure with an SVG *error image* — a
+ * red "Error 500: Internal Server Error" picture — carried by an HTTP 500. That
+ * body satisfies a `<svg>` content check, so dropping the status check as
+ * redundant would make the tool write Kroki's error picture to disk and hand it
+ * back as the user's diagram.
+ */
+export function svgFromRenderResponse(statusCode: number, payload: string): string {
+  if (statusCode < 200 || statusCode >= 300) {
+    throw new ToolExecutionError(`Remote Mermaid render failed (${statusCode})`, "RENDER_FAILED");
+  }
+
+  if (!payload.toLowerCase().includes("<svg")) {
+    throw new ToolExecutionError("Renderer did not return valid SVG content", "RENDER_FAILED");
+  }
+
+  return payload;
+}
+
 export async function renderMermaidToSvg(code: string): Promise<string> {
   return await new Promise<string>((resolve, reject) => {
     const req = request(
@@ -123,18 +145,11 @@ export async function renderMermaidToSvg(code: string): Promise<string> {
         });
 
         response.on("end", () => {
-          const statusCode = response.statusCode ?? 0;
-          if (statusCode < 200 || statusCode >= 300) {
-            reject(new ToolExecutionError(`Remote Mermaid render failed (${statusCode})`, "RENDER_FAILED"));
-            return;
+          try {
+            resolve(svgFromRenderResponse(response.statusCode ?? 0, payload));
+          } catch (error) {
+            reject(error);
           }
-
-          if (!payload.toLowerCase().includes("<svg")) {
-            reject(new ToolExecutionError("Renderer did not return valid SVG content", "RENDER_FAILED"));
-            return;
-          }
-
-          resolve(payload);
         });
       },
     );

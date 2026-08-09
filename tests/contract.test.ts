@@ -5,6 +5,7 @@ import { describe, it } from "node:test";
 import { loadEnvironment } from "../src/config/env.js";
 import { requiresConfirmation } from "../src/runtime/confirmation.js";
 import { parseJsonRows } from "../src/runtime/mysqlClient.js";
+import { svgFromRenderResponse } from "../src/tools/diagramRender.js";
 import { createToolRegistry } from "../src/tools/registry.js";
 import { parseGrants } from "../src/tools/grantsInspect.js";
 import { parseListeningPorts } from "../src/tools/stackStatus.js";
@@ -203,5 +204,47 @@ describe("grants_inspect output parsing", () => {
 
   it("ignores blank lines", () => {
     assert.deepEqual(parseGrants("\r\n\r\n"), []);
+  });
+});
+
+describe("a failed remote render must not be mistaken for a diagram", () => {
+  // Verbatim shape Kroki returns on failure: HTTP 500 whose body is a rendered
+  // SVG *error image*, not a JSON error. Captured from kroki.io on 2026-08-08.
+  const krokiErrorImage = [
+    '<?xml version="1.0" encoding="UTF-8" standalone="no"?>',
+    '<svg xmlns="http://www.w3.org/2000/svg" width="309" height="26" version="1.1">',
+    '<rect fill="#fff5f7" width="309" height="26"/>',
+    '<text id="text" fill="#cd0930">Error 500: Internal Server Error</text>',
+    "</svg>",
+  ].join("");
+
+  it("rejects the error image even though it is valid SVG", () => {
+    // The regression this guards is dropping the status check as redundant,
+    // reasoning that the payload check already proves the response is SVG. It
+    // does not: this body is SVG. Without the status check the tool would write
+    // Kroki's red error picture to disk and return it as the user's diagram.
+    assert.ok(krokiErrorImage.toLowerCase().includes("<svg"), "precondition: the error body is SVG");
+
+    assert.throws(
+      () => svgFromRenderResponse(500, krokiErrorImage),
+      /Remote Mermaid render failed \(500\)/,
+      "an SVG body must not rescue a non-2xx response",
+    );
+  });
+
+  it("rejects a non-2xx response whatever the body says", () => {
+    assert.throws(() => svgFromRenderResponse(404, "<svg></svg>"), /render failed \(404\)/);
+    assert.throws(() => svgFromRenderResponse(0, "<svg></svg>"), /render failed \(0\)/);
+    assert.throws(() => svgFromRenderResponse(302, "<svg></svg>"), /render failed \(302\)/);
+  });
+
+  it("rejects a 200 that is not SVG at all", () => {
+    assert.throws(() => svgFromRenderResponse(200, "upstream timeout"), /did not return valid SVG/);
+  });
+
+  it("returns the payload on a real success", () => {
+    const svg = '<svg xmlns="http://www.w3.org/2000/svg"><g id="nave"/></svg>';
+    assert.equal(svgFromRenderResponse(200, svg), svg);
+    assert.equal(svgFromRenderResponse(299, svg), svg, "the whole 2xx range counts as success");
   });
 });
