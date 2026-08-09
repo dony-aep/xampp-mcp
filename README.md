@@ -2,6 +2,8 @@
 
 MCP server para administrar XAMPP y MySQL en Windows desde clientes MCP por `stdio` (VS Code, Copilot agents, etc.).
 
+Habla la revisión **`2026-07-28`** del protocolo MCP y también la era legacy (`initialize`), así que los clientes actuales siguen conectando sin cambios.
+
 ## Requisitos
 
 - Windows
@@ -38,7 +40,7 @@ Ejemplo recomendado en `.vscode/mcp.json`:
       "args": [],
       "env": {
         "XAMPP_DIR": "C:\\xampp",
-        "XAMPP_DEFAULT_MODE": "console"
+        "XAMPP_MCP_DATA_DIR": "${workspaceFolder}"
       }
     }
   }
@@ -56,27 +58,33 @@ Si instalaste el paquete localmente (`npm i xampp-mcp`), puedes usar:
       "args": ["${workspaceFolder}/node_modules/xampp-mcp/dist/server.js"],
       "env": {
         "XAMPP_DIR": "C:\\xampp",
-        "XAMPP_DEFAULT_MODE": "console"
+        "XAMPP_MCP_DATA_DIR": "${workspaceFolder}"
       }
     }
   }
 }
 ```
 
-Variables opcionales:
+## Variables de entorno
 
-- `XAMPP_DIR` (default `C:\xampp`)
-- `XAMPP_DEFAULT_MODE` (`console` | `service`, default `console`)
-- `XAMPP_APACHE_SERVICE` (default `Apache2.4`)
-- `XAMPP_MYSQL_SERVICE` (default `mysql`)
-- `MYSQL_HOST` (default `127.0.0.1`)
-- `MYSQL_PORT` (default `3306`)
-- `MYSQL_USER` (default `root`)
-- `MYSQL_PASSWORD` (sin default)
+| Variable | Default | Para qué sirve |
+| --- | --- | --- |
+| `XAMPP_DIR` | `C:\xampp` | Instalación de XAMPP |
+| `XAMPP_APACHE_SERVICE` | `Apache2.4` | Nombre del servicio Windows de Apache |
+| `XAMPP_MYSQL_SERVICE` | `mysql` | Nombre del servicio Windows de MySQL |
+| `MYSQL_HOST` | `127.0.0.1` | Host MySQL por defecto |
+| `MYSQL_PORT` | `3306` | Puerto MySQL por defecto |
+| `MYSQL_USER` | `root` | Usuario MySQL por defecto |
+| `MYSQL_PASSWORD` | *(vacío)* | Contraseña MySQL por defecto |
+| `XAMPP_MCP_DATA_DIR` | directorio de trabajo | **Raíz a la que se confina toda ruta de archivo** (export, import, diagramas) |
+| `XAMPP_PHP_SCRIPTS_DIR` | `<XAMPP_DIR>\htdocs` | **Raíz desde la que `php_cli_run` puede ejecutar scripts** |
+| `XAMPP_MCP_REMOTE_RENDER` | *(desactivado)* | Pon `1` para permitir que `diagram_render` suba el diagrama al renderizador remoto |
+
+Las tres últimas son límites de seguridad. Léelas en [SECURITY.md](SECURITY.md) antes de ampliarlas.
 
 ## Notas de uso importantes
 
-- Si Apache/MySQL están apagados, primero debes iniciarlos manualmente desde XAMPP Control Panel.
+- Si Apache/MySQL están apagados, primero debes iniciarlos manualmente desde XAMPP Control Panel. El MCP nunca los arranca solo: te lo pide y espera tu confirmación.
 - Para nombres de base/tabla usa `snake_case` (`_`) y evita `-`.
 - El MCP usa UTF-8 (`utf8mb4`) para preservar tildes y caracteres especiales.
 
@@ -84,24 +92,30 @@ Variables opcionales:
 
 Cuando pidas un diagrama de base de datos en VS Code chat:
 
-1. Ejecutar `mcp_xamppmcp_diagram_er` para obtener Mermaid desde el esquema real.
+1. Ejecutar `diagram_er` para obtener Mermaid desde el esquema real. **No sale de la máquina.**
 2. Previsualizar en chat con `renderMermaidDiagram` usando `structuredContent.previewRequest.args.markup`.
-3. Si el usuario confirma SVG, ejecutar `mcp_xamppmcp_diagram_render` con `structuredContent.renderRequest.args`.
+3. Si el usuario confirma SVG, ejecutar `diagram_render` con `structuredContent.renderRequest.args`.
+
+El paso 3 requiere `XAMPP_MCP_REMOTE_RENDER=1`: renderiza vía Kroki, un servicio remoto, así que los nombres reales de tus tablas y columnas salen de la máquina. Sin esa variable la tool valida el Mermaid y devuelve solo el bloque de texto.
 
 Nota de compatibilidad:
 - `renderMermaidDiagram` es una capacidad del chat de VS Code (introducida en VS Code 1.109, January 2026).
 - En otros clientes MCP, usar `diagram_render` para SVG o el bloque Mermaid textual como alternativa.
 
-### Salida SVG por defecto
+## Desarrollo
 
-- Si no se envía `outputPath`, el SVG se guarda en `diagrams/<database>.svg` en la raíz del proyecto.
-- Para compatibilidad con clientes estrictos, `diagram_er` entrega un `renderRequest` mínimo (`code`) y `diagram_render` infiere la base desde el hint Mermaid `%% database: <db>`.
+```powershell
+npm install
+npm run lint    # typecheck de src y tests
+npm test        # node:test, sin dependencias extra
+npm run build
+```
 
-Lista completa de tools:
-- [docs/tools.md](docs/tools.md)
+## Documentación
 
-Historial de cambios:
-- [CHANGELOG.md](CHANGELOG.md)
+- Lista completa de tools: [docs/tools.md](docs/tools.md)
+- Modelo de seguridad: [SECURITY.md](SECURITY.md)
+- Historial de cambios: [CHANGELOG.md](CHANGELOG.md)
 
 ## Licencia
 

@@ -1,11 +1,7 @@
 import { executeMysqlSql } from "../runtime/mysqlClient.js";
 import { ToolExecutionError, toToolTextResult } from "../runtime/errors.js";
 import { getBoolean, getOptionalString, getString } from "../runtime/validators.js";
-import {
-  assertDatabaseIdentifier,
-  assertIdentifier,
-  escapeSqlLiteral,
-} from "../security/policy.js";
+import { assertIdentifier, escapeSqlLiteral } from "../security/policy.js";
 import { mysqlConnectionFromArgs } from "./shared.js";
 import type { AppEnvironment } from "../config/env.js";
 import type { RegisteredTool } from "./types.js";
@@ -178,10 +174,24 @@ export function createDiagramErTool(environment: AppEnvironment): RegisteredTool
       required: ["database"],
       additionalProperties: false,
     },
+    outputSchema: {
+      type: "object",
+      properties: {
+        database: { type: "string" },
+        mermaid: { type: "string" },
+        tableCount: { type: "number" },
+        previewRequest: { type: "object", additionalProperties: true },
+        renderRequest: { type: "object", additionalProperties: true },
+      },
+      required: ["mermaid"],
+      additionalProperties: true,
+    },
     annotations: {
       title: "Generate ER Diagram",
       readOnlyHint: true,
-      openWorldHint: true,
+      // Reads information_schema over the local MySQL connection only; the
+      // network hop lives in diagram_render.
+      openWorldHint: false,
     },
     handler: async (args) => {
       const database = getString(args.database, "database");
@@ -189,7 +199,7 @@ export function createDiagramErTool(environment: AppEnvironment): RegisteredTool
       const showColumns = getBoolean(args.show_columns, "show_columns", true);
       const showTypes = getBoolean(args.show_types, "show_types", true);
 
-      assertDatabaseIdentifier(database, "database");
+      assertIdentifier(database, "database");
 
       const selectedTables = parseTableFilter(tablesCsv);
       const schemaLiteral = escapeSqlLiteral(database);

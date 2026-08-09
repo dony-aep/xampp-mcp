@@ -1,5 +1,4 @@
 import { spawn } from "node:child_process";
-import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 export interface CommandExecutionOptions {
@@ -9,19 +8,6 @@ export interface CommandExecutionOptions {
   env?: NodeJS.ProcessEnv;
   timeoutMs?: number;
   stdin?: string;
-}
-
-export interface DetachedCommandOptions {
-  command: string;
-  args?: string[];
-  cwd?: string;
-  env?: NodeJS.ProcessEnv;
-}
-
-export interface DetachedCommandResult {
-  command: string;
-  args: string[];
-  pid: number | undefined;
 }
 
 export interface CommandExecutionResult {
@@ -66,52 +52,23 @@ function normalizeCommandValue(value: string): string {
   return normalizeFileUri(unwrapQuoted(value));
 }
 
-function quoteForCmd(value: string): string {
-  if (value.length === 0) {
-    return "\"\"";
-  }
-
-  const escaped = value.replace(/([\^&|<>()%!\"])|\r|\n/g, "^$1");
-  return `"${escaped}"`;
-}
-
-function isBatchScript(filePath: string): boolean {
-  const extension = path.extname(normalizeCommandValue(filePath)).toLowerCase();
-  return extension === ".bat" || extension === ".cmd";
-}
-
-function toSpawnSpec(command: string, args: string[]): { file: string; args: string[] } {
-  const normalizedCommand = normalizeCommandValue(command);
-
-  if (!isBatchScript(normalizedCommand)) {
-    return { file: normalizedCommand, args };
-  }
-
-  return {
-    file: "cmd.exe",
-    args: ["/d", "/c", "call", normalizedCommand, ...args],
-  };
-}
-
+/**
+ * Spawns an executable directly. There is deliberately no shell and no `.bat`
+ * wrapper: every command this server runs is an `.exe`, so arguments never pass
+ * through cmd.exe parsing.
+ */
 export async function runCommand(options: CommandExecutionOptions): Promise<CommandExecutionResult> {
-  const {
-    command,
-    args = [],
-    cwd,
-    env,
-    timeoutMs = 30_000,
-    stdin,
-  } = options;
+  const { command, args = [], cwd, env, timeoutMs = 30_000, stdin } = options;
 
   const start = Date.now();
   const normalizedCommand = normalizeCommandValue(command);
-  const spawnSpec = toSpawnSpec(normalizedCommand, args);
 
   return await new Promise<CommandExecutionResult>((resolve, reject) => {
-    const child = spawn(spawnSpec.file, spawnSpec.args, {
+    const child = spawn(normalizedCommand, args, {
       cwd,
       env,
       windowsHide: true,
+      shell: false,
       stdio: "pipe",
     });
 
@@ -159,32 +116,4 @@ export async function runCommand(options: CommandExecutionOptions): Promise<Comm
 
     child.stdin.end();
   });
-}
-
-export function runDetachedCommand(options: DetachedCommandOptions): DetachedCommandResult {
-  const {
-    command,
-    args = [],
-    cwd,
-    env,
-  } = options;
-
-  const normalizedCommand = normalizeCommandValue(command);
-  const spawnSpec = toSpawnSpec(normalizedCommand, args);
-
-  const child = spawn(spawnSpec.file, spawnSpec.args, {
-    cwd,
-    env,
-    windowsHide: true,
-    detached: true,
-    stdio: "ignore",
-  });
-
-  child.unref();
-
-  return {
-    command: normalizedCommand,
-    args,
-    pid: child.pid,
-  };
 }

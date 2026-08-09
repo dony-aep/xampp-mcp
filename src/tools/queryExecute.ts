@@ -24,6 +24,15 @@ export function createQueryExecuteTool(environment: AppEnvironment): RegisteredT
       required: ["sql", "confirmed"],
       additionalProperties: false,
     },
+    outputSchema: {
+      type: "object",
+      properties: {
+        database: { type: "string" },
+        stdout: { type: "string" },
+      },
+      required: ["stdout"],
+      additionalProperties: true,
+    },
     annotations: {
       title: "Execute Query",
       destructiveHint: true,

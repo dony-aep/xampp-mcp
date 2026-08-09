@@ -1,7 +1,7 @@
 import { executeMysqlSql } from "../runtime/mysqlClient.js";
 import { toToolTextResult } from "../runtime/errors.js";
 import { getString } from "../runtime/validators.js";
-import { assertDatabaseIdentifier, escapeSqlLiteral } from "../security/policy.js";
+import { assertIdentifier, escapeSqlLiteral } from "../security/policy.js";
 import { mysqlConnectionFromArgs } from "./shared.js";
 import type { AppEnvironment } from "../config/env.js";
 import type { RegisteredTool } from "./types.js";
@@ -22,6 +22,17 @@ export function createDbInspectTool(environment: AppEnvironment): RegisteredTool
       required: ["database"],
       additionalProperties: false,
     },
+    outputSchema: {
+      type: "object",
+      properties: {
+        database: { type: "string" },
+        schema: { type: "string" },
+        summary: { type: "string" },
+        tables: { type: "string" },
+      },
+      required: ["database"],
+      additionalProperties: true,
+    },
     annotations: {
       title: "Inspect Database",
       readOnlyHint: true,
@@ -29,7 +40,7 @@ export function createDbInspectTool(environment: AppEnvironment): RegisteredTool
     },
     handler: async (args) => {
       const database = getString(args.database, "database");
-      assertDatabaseIdentifier(database, "database");
+      assertIdentifier(database, "database");
 
       const connection = mysqlConnectionFromArgs(args);
       const literalDb = escapeSqlLiteral(database);

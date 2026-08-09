@@ -1,10 +1,11 @@
-import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
+import type { CallToolResult } from "@modelcontextprotocol/server";
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import { request } from "node:https";
 
 import { ToolExecutionError, toToolTextResult } from "../runtime/errors.js";
 import { getBoolean, getOptionalString, getString } from "../runtime/validators.js";
+import { resolveContainedPath } from "../security/policy.js";
 import type { AppEnvironment } from "../config/env.js";
 import type { RegisteredTool } from "./types.js";
 
@@ -44,17 +45,19 @@ function resolveOutputPath(args: {
   outputPath?: string;
   database?: string;
   title?: string;
+  dataDir: string;
 }): string {
   if (args.outputPath && args.outputPath.trim().length > 0) {
     const normalized = args.outputPath.trim();
-    return normalized.toLowerCase().endsWith(".svg") ? normalized : `${normalized}.svg`;
+    const withExtension = normalized.toLowerCase().endsWith(".svg") ? normalized : `${normalized}.svg`;
+    return resolveContainedPath(withExtension, args.dataDir, "outputPath");
   }
 
   const baseFromDatabase = args.database ? sanitizeFileName(args.database) : "";
   const baseFromTitle = args.title ? sanitizeFileName(args.title) : "";
   const fileBase = baseFromDatabase || baseFromTitle || "diagram";
 
-  return path.join(process.cwd(), "diagrams", `${fileBase}.svg`);
+  return path.join(args.dataDir, "diagrams", `${fileBase}.svg`);
 }
 
 function extractDatabaseHint(code: string): string | undefined {
@@ -145,10 +148,11 @@ export async function renderMermaidToSvg(code: string): Promise<string> {
   });
 }
 
-export function createDiagramRenderTool(_environment: AppEnvironment): RegisteredTool {
+export function createDiagramRenderTool(environment: AppEnvironment): RegisteredTool {
   return {
     name: "diagram_render",
-    description: "Validates Mermaid code and returns a rendered SVG image when possible",
+    description:
+      "Validates Mermaid code and returns a rendered SVG image. Rendering uploads the diagram source to the remote Kroki service and is disabled unless XAMPP_MCP_REMOTE_RENDER is enabled; without it the tool validates and returns the Mermaid text only.",
     inputSchema: {
       type: "object",
       properties: {
@@ -161,6 +165,21 @@ export function createDiagramRenderTool(_environment: AppEnvironment): Registere
       },
       required: ["code"],
       additionalProperties: false,
+    },
+    outputSchema: {
+      type: "object",
+      properties: {
+        title: { type: "string" },
+        diagramType: { type: "string" },
+        mermaid: { type: "string" },
+        rendered: { type: "boolean" },
+        mimeType: { type: "string" },
+        saved: { type: "boolean" },
+        outputPath: { type: "string" },
+        renderError: { type: "string" },
+      },
+      required: ["diagramType", "mermaid", "rendered"],
+      additionalProperties: true,
     },
     annotations: {
       title: "Render Mermaid Diagram",
@@ -198,12 +217,26 @@ export function createDiagramRenderTool(_environment: AppEnvironment): Registere
         });
       }
 
+      if (!environment.allowRemoteRender) {
+        return toToolTextResult(
+          `${text}\n\nSVG rendering is disabled. Rendering would upload this diagram — including your real table and column names — to the remote Kroki service. To enable it, set XAMPP_MCP_REMOTE_RENDER=1 in the MCP server environment.`,
+          {
+            title,
+            diagramType,
+            mermaid: code,
+            rendered: false,
+            renderError: "Remote rendering disabled (XAMPP_MCP_REMOTE_RENDER is not enabled)",
+          },
+        );
+      }
+
       try {
         const svg = await renderMermaidToSvg(code);
         const outputPath = resolveOutputPath({
           outputPath: outputPathInput,
           database,
           title,
+          dataDir: environment.dataDir,
         });
 
         if (saveFile) {

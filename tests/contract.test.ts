@@ -1,0 +1,126 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { describe, it } from "node:test";
+
+import { loadEnvironment } from "../src/config/env.js";
+import { createToolRegistry } from "../src/tools/registry.js";
+import { parseListeningPorts } from "../src/tools/stackStatus.js";
+import { SERVER_NAME, SERVER_VERSION } from "../src/version.js";
+
+const packageJson = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")) as {
+  name: string;
+  version: string;
+};
+
+const registry = createToolRegistry(loadEnvironment());
+const tools = registry.list();
+
+describe("server identity stays in sync with the package", () => {
+  it("reports the package version", () => {
+    assert.equal(SERVER_VERSION, packageJson.version);
+  });
+
+  it("reports the package name", () => {
+    assert.equal(SERVER_NAME, packageJson.name);
+  });
+});
+
+describe("tool registry contract", () => {
+  it("registers a stable, unique set of tool names", () => {
+    const names = tools.map((tool) => tool.name);
+    assert.deepEqual(names, [...new Set(names)], "tool names must be unique");
+    assert.ok(names.length > 0);
+  });
+
+  it("returns tools in a deterministic order across calls", () => {
+    const first = createToolRegistry(loadEnvironment())
+      .list()
+      .map((tool) => tool.name);
+    const second = createToolRegistry(loadEnvironment())
+      .list()
+      .map((tool) => tool.name);
+
+    assert.deepEqual(first, second);
+  });
+
+  it("declares an outputSchema wherever structured content is returned", () => {
+    const missing = tools.filter((tool) => !tool.outputSchema).map((tool) => tool.name);
+    assert.deepEqual(missing, [], `tools without outputSchema: ${missing.join(", ")}`);
+  });
+
+  it("gives every tool an object input schema and a description", () => {
+    for (const tool of tools) {
+      assert.equal(tool.inputSchema.type, "object", `${tool.name} inputSchema.type`);
+      assert.ok(tool.description.length > 10, `${tool.name} needs a real description`);
+    }
+  });
+
+  it("makes every tool resolvable by name", () => {
+    for (const tool of tools) {
+      assert.equal(registry.get(tool.name)?.name, tool.name);
+    }
+
+    assert.equal(registry.get("does_not_exist"), undefined);
+  });
+
+  it("never marks a write-capable tool as read-only", () => {
+    const writeTools = ["query_execute", "db_create", "user_create", "grant_manage", "db_import", "php_cli_run"];
+
+    for (const name of writeTools) {
+      const tool = registry.get(name);
+      assert.ok(tool, `${name} should exist`);
+      assert.notEqual(tool?.annotations?.readOnlyHint, true, `${name} must not claim readOnlyHint`);
+    }
+  });
+
+  it("marks the tool that reaches the network as open-world", () => {
+    assert.equal(registry.get("diagram_render")?.annotations?.openWorldHint, true);
+  });
+
+  it("requires explicit confirmation on every destructive tool", () => {
+    const destructive = tools.filter((tool) => tool.annotations?.destructiveHint === true);
+    assert.ok(destructive.length > 0);
+
+    for (const tool of destructive) {
+      // php_cli_run is gated by its scripts root rather than a confirmed flag.
+      if (tool.name === "php_cli_run") {
+        continue;
+      }
+
+      assert.ok(
+        tool.inputSchema.required?.includes("confirmed"),
+        `${tool.name} is destructive and must require "confirmed"`,
+      );
+    }
+  });
+});
+
+describe("stack_status port detection", () => {
+  const netstat = [
+    "Active Connections",
+    "",
+    "  Proto  Local Address          Foreign Address        State           PID",
+    "  TCP    0.0.0.0:3306           0.0.0.0:0              LISTENING       4321",
+    "  TCP    192.168.1.10:52344     93.184.216.34:80       ESTABLISHED     9876",
+    "  TCP    127.0.0.1:52345        127.0.0.1:445          TIME_WAIT       0",
+    "  UDP    0.0.0.0:5353           *:*                                    1234",
+  ].join("\n");
+
+  const ports = parseListeningPorts(netstat);
+
+  it("detects a genuinely listening port", () => {
+    assert.ok(ports.has(3306));
+  });
+
+  it("does not report a remote port of an outbound connection as in use", () => {
+    assert.ok(!ports.has(80), "port 80 is the remote end of an ESTABLISHED connection, not a local listener");
+  });
+
+  it("ignores non-listening TCP states", () => {
+    assert.ok(!ports.has(445));
+  });
+
+  it("counts UDP bindings", () => {
+    assert.ok(ports.has(5353));
+  });
+});

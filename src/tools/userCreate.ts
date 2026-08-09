@@ -31,6 +31,16 @@ export function createUserCreateTool(environment: AppEnvironment): RegisteredToo
       required: ["username", "userPassword", "confirmed"],
       additionalProperties: false,
     },
+    outputSchema: {
+      type: "object",
+      properties: {
+        username: { type: "string" },
+        hostScope: { type: "string" },
+        ifNotExists: { type: "boolean" },
+      },
+      required: ["username", "hostScope"],
+      additionalProperties: true,
+    },
     annotations: {
       title: "Create User",
       destructiveHint: true,

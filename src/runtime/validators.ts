@@ -58,27 +58,20 @@ export function getOptionalNumber(value: unknown, fieldName: string): number | u
   return value;
 }
 
-export function getEnum<T extends string>(
-  value: unknown,
-  fieldName: string,
-  accepted: readonly T[],
-  fallback?: T,
-): T {
+export function getStringArray(value: unknown, fieldName: string): string[] {
   if (value === undefined || value === null) {
-    if (fallback !== undefined) {
-      return fallback;
+    return [];
+  }
+
+  if (!Array.isArray(value)) {
+    throw new ToolExecutionError(`${fieldName} must be an array of strings`, "INVALID_INPUT");
+  }
+
+  return value.map((item, index) => {
+    if (typeof item !== "string") {
+      throw new ToolExecutionError(`${fieldName}[${index}] must be a string`, "INVALID_INPUT");
     }
 
-    throw new ToolExecutionError(`${fieldName} is required`, "INVALID_INPUT");
-  }
-
-  if (typeof value !== "string") {
-    throw new ToolExecutionError(`${fieldName} must be a string`, "INVALID_INPUT");
-  }
-
-  if ((accepted as readonly string[]).includes(value)) {
-    return value as T;
-  }
-
-  throw new ToolExecutionError(`${fieldName} must be one of: ${accepted.join(", ")}`, "INVALID_INPUT");
+    return item;
+  });
 }

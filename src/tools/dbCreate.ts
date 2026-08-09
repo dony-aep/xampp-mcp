@@ -1,7 +1,7 @@
 import { executeMysqlSql } from "../runtime/mysqlClient.js";
 import { toToolTextResult } from "../runtime/errors.js";
 import { getBoolean, getString } from "../runtime/validators.js";
-import { assertDatabaseIdentifier, escapeSqlIdentifier, requireConfirmation } from "../security/policy.js";
+import { assertIdentifier, escapeSqlIdentifier, requireConfirmation } from "../security/policy.js";
 import { mysqlConnectionFromArgs } from "./shared.js";
 import type { AppEnvironment } from "../config/env.js";
 import type { RegisteredTool } from "./types.js";
@@ -27,6 +27,17 @@ export function createDbCreateTool(environment: AppEnvironment): RegisteredTool 
       required: ["database", "confirmed"],
       additionalProperties: false,
     },
+    outputSchema: {
+      type: "object",
+      properties: {
+        database: { type: "string" },
+        ifNotExists: { type: "boolean" },
+        characterSet: { type: "string" },
+        collation: { type: "string" },
+      },
+      required: ["database"],
+      additionalProperties: true,
+    },
     annotations: {
       title: "Create Database",
       destructiveHint: true,
@@ -38,7 +49,7 @@ export function createDbCreateTool(environment: AppEnvironment): RegisteredTool 
       const ifNotExists = getBoolean(args.ifNotExists, "ifNotExists", true);
 
       requireConfirmation(confirmed, "db_create");
-      assertDatabaseIdentifier(database, "database");
+      assertIdentifier(database, "database");
 
       const sql = `CREATE DATABASE ${ifNotExists ? "IF NOT EXISTS " : ""}${escapeSqlIdentifier(database)} CHARACTER SET ${DEFAULT_DB_CHARACTER_SET} COLLATE ${DEFAULT_DB_COLLATION}`;
 

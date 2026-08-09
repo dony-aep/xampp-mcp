@@ -1,7 +1,7 @@
 import { importDatabase } from "../runtime/mysqlClient.js";
 import { toToolTextResult } from "../runtime/errors.js";
 import { getBoolean, getString } from "../runtime/validators.js";
-import { assertDatabaseIdentifier, requireConfirmation } from "../security/policy.js";
+import { assertIdentifier, requireConfirmation, resolveContainedPath } from "../security/policy.js";
 import { mysqlConnectionFromArgs } from "./shared.js";
 import type { AppEnvironment } from "../config/env.js";
 import type { RegisteredTool } from "./types.js";
@@ -24,6 +24,15 @@ export function createDbImportTool(environment: AppEnvironment): RegisteredTool 
       required: ["database", "inputPath", "confirmed"],
       additionalProperties: false,
     },
+    outputSchema: {
+      type: "object",
+      properties: {
+        database: { type: "string" },
+        inputPath: { type: "string" },
+      },
+      required: ["database", "inputPath"],
+      additionalProperties: true,
+    },
     annotations: {
       title: "Database Import",
       destructiveHint: true,
@@ -31,11 +40,15 @@ export function createDbImportTool(environment: AppEnvironment): RegisteredTool 
     },
     handler: async (args) => {
       const database = getString(args.database, "database");
-      const inputPath = getString(args.inputPath, "inputPath");
+      const inputPath = resolveContainedPath(
+        getString(args.inputPath, "inputPath"),
+        environment.dataDir,
+        "inputPath",
+      );
       const confirmed = getBoolean(args.confirmed, "confirmed");
 
       requireConfirmation(confirmed, "db_import");
-      assertDatabaseIdentifier(database, "database");
+      assertIdentifier(database, "database");
 
       await importDatabase(environment, {
         ...mysqlConnectionFromArgs(args),

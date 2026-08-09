@@ -7,6 +7,69 @@ and this project adheres to Semantic Versioning.
 
 ## [Unreleased]
 
+## [2.0.0] - 2026-08-08
+
+Major release: adopts MCP protocol revision `2026-07-28` and closes a set of
+security defects. See [SECURITY.md](SECURITY.md) for the resulting model.
+
+### Security
+- Fixed `query_readonly` accepting multi-statement input. It validated only the
+  leading keyword, so `SELECT 1; DROP DATABASE x;` passed while the tool was
+  annotated `readOnlyHint: true` — which lets a client auto-approve it.
+- Fixed SQL injection in `grant_manage.privileges`, which was interpolated into
+  the `GRANT` statement without validation, allowing privilege escalation to
+  `*.*`. Privileges are now checked against an allowlist.
+- Fixed `escapeSqlLiteral` not escaping backslashes. `user_create.userPassword`
+  was the one value reaching it without a regex allowlist, so a password ending
+  in `\` escaped the closing quote and broke out of the literal.
+- Fixed passwords being passed as `--password=` in `argv`, where any local
+  process could read them. Credentials now go through a short-lived
+  `--defaults-extra-file` option file; newline and NUL values are rejected.
+- Fixed `query_readonly` accepting `INTO OUTFILE`/`INTO DUMPFILE` and
+  `EXPLAIN ANALYZE` over writing statements.
+- Fixed `php_cli_run` executing any `.php` file on disk while declaring
+  `destructiveHint: false, openWorldHint: false`. It is now confined to
+  `XAMPP_PHP_SCRIPTS_DIR` and annotated honestly.
+- Fixed unrestricted file paths in `db_export`, `db_import` and
+  `diagram_render`, which could read or overwrite anywhere on disk. All paths
+  are now confined to `XAMPP_MCP_DATA_DIR`.
+- Changed `diagram_render` to require `XAMPP_MCP_REMOTE_RENDER=1` before
+  uploading diagram source — including real table and column names — to the
+  remote Kroki service. Previously on by default.
+- Fixed `db_export` declaring `destructiveHint: false` while overwriting files.
+
+### Added
+- Added `grants_inspect`: read-only audit of MySQL accounts and their
+  privileges, closing the loop left open by `user_create` and `grant_manage`.
+- Added `outputSchema` to all 13 tools, so `structuredContent` is declared and
+  client-validatable as the 2026-07-28 revision expects.
+- Added `server/discover` support and cache hints (`ttlMs`, `cacheScope`) on
+  `tools/list`.
+- Added a test suite (`npm test`, `node:test`, no new dependencies) covering the
+  security fixes, the tool-registry contract and server identity.
+- Added `SECURITY.md`.
+
+### Changed
+- **Breaking:** migrated from `@modelcontextprotocol/sdk` v1 to
+  `@modelcontextprotocol/server` v2. The server now speaks both the legacy
+  `initialize` era and `2026-07-28`; existing clients keep working unchanged.
+- **Breaking:** merged `preflight_check` into `stack_status`, which now also
+  reports port state via optional `apachePort`/`mysqlPort`.
+- **Breaking:** `php_cli_run.args` is now a string array instead of a
+  space-separated string, so arguments containing spaces work.
+- Fixed port detection, which matched the port anywhere in `netstat` output and
+  so reported the *remote* port of an outbound connection as in use.
+- Reduced `db_inspect` and `stack_status` to a single pass over their inputs.
+- Changed `diagram_er` to `openWorldHint: false`; it never leaves the machine.
+
+### Removed
+- **Breaking:** removed `preflight_check` (folded into `stack_status`).
+- **Breaking:** removed `XAMPP_DEFAULT_MODE`. It was documented as a
+  configuration option but its only consumer was dead code, so it never had any
+  effect.
+- Removed dead code: `runDetachedCommand`, `quoteForCmd`, `getEnum`, `getMode`,
+  `ensurePathExists`, `runMysqlStatement`, and the unexecuted `.bat` paths.
+
 ## [1.1.2] - 2026-02-19
 
 ### Fixed
@@ -57,7 +120,8 @@ and this project adheres to Semantic Versioning.
 
 ---
 
-[Unreleased]: https://github.com/dony-aep/xampp-mcp/compare/v1.1.2...HEAD
+[Unreleased]: https://github.com/dony-aep/xampp-mcp/compare/v2.0.0...HEAD
+[2.0.0]: https://github.com/dony-aep/xampp-mcp/compare/v1.1.2...v2.0.0
 [1.1.2]: https://github.com/dony-aep/xampp-mcp/compare/v1.1.1...v1.1.2
 [1.1.1]: https://github.com/dony-aep/xampp-mcp/compare/v1.1.0...v1.1.1
 [1.1.0]: https://github.com/dony-aep/xampp-mcp/releases/tag/v1.1.0
